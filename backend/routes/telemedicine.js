@@ -5,8 +5,19 @@ const { verifyToken } = require('../middleware/auth');
 const axios = require('axios');
 
 const { validate, requestConsultBody } = require('../middleware/validate');
+const config = require('../utils/config');
 
-const DAILY_CO_API_KEY = process.env.DAILY_CO_API_KEY || 'mock-daily-key-108';
+function getDailyCoKey() {
+  const key = (process.env.DAILY_CO_API_KEY || process.env.DAILY_API_KEY || '').trim();
+  const isConfigured = Boolean(
+    key &&
+    key !== 'your_daily_co_key' &&
+    key !== 'mock-daily-key-108' &&
+    key !== 'mock_daily_api_key' &&
+    !key.startsWith('your_')
+  );
+  return { key, isConfigured };
+}
 
 // Store pending consult requests in memory for real-time routing (or database if preferred)
 const activeConsultRequests = {};
@@ -69,11 +80,21 @@ router.post('/accept-consult/:requestId', verifyToken(['doctor']), async (req, r
   consult.status = 'accepted';
   consult.acceptedBy = req.user.id;
 
-  let roomUrl = `https://api.daily.co/v1/rooms/consult-${requestId}`; // Fallback mock URL
-  let meetingToken = null;
+  const { key: dailyKey, isConfigured } = getDailyCoKey();
 
-  // If daily API is available, call it to create a room and generate a token
-  if (process.env.DAILY_CO_API_KEY && process.env.DAILY_CO_API_KEY !== 'your_daily_co_key' && process.env.DAILY_CO_API_KEY !== 'mock-daily-key-108') {
+  if (!isConfigured && config.isStrictMode()) {
+    return res.status(503).json({
+      status: 'UNAVAILABLE',
+      error: 'Telemedicine provider unavailable',
+      reason: 'Daily.co API key (DAILY_CO_API_KEY) unconfigured for pilot/production mode'
+    });
+  }
+
+  let roomUrl = `https://api.daily.co/v1/rooms/consult-${requestId}`; // Simulated fallback URL
+  let meetingToken = null;
+  let providerStatus = 'SIMULATED';
+
+  if (isConfigured) {
     try {
       const response = await axios.post(
         'https://api.daily.co/v1/rooms',
@@ -83,12 +104,11 @@ router.post('/accept-consult/:requestId', verifyToken(['doctor']), async (req, r
           properties: { enable_chat: true }
         },
         {
-          headers: { Authorization: `Bearer ${DAILY_CO_API_KEY}` }
+          headers: { Authorization: `Bearer ${dailyKey}` }
         }
       );
       roomUrl = response.data.url;
 
-      // Generate a secure owner meeting token for the attending doctor
       const tokenResponse = await axios.post(
         'https://api.daily.co/v1/meeting-tokens',
         {
@@ -100,13 +120,23 @@ router.post('/accept-consult/:requestId', verifyToken(['doctor']), async (req, r
           }
         },
         {
-          headers: { Authorization: `Bearer ${DAILY_CO_API_KEY}` }
+          headers: { Authorization: `Bearer ${dailyKey}` }
         }
       );
       meetingToken = tokenResponse.data.token;
       roomUrl = `${roomUrl}?t=${meetingToken}`;
+      providerStatus = 'LIVE';
     } catch (err) {
+      if (config.isStrictMode()) {
+        return res.status(503).json({
+          status: 'UNAVAILABLE',
+          error: 'Daily.co room creation failed',
+          reason: err.message
+        });
+      }
       console.error('[DAILY.CO ERROR] Room/Token creation failed, using fallback:', err.message);
+      meetingToken = `mock-token-${Date.now()}`;
+      roomUrl = `${roomUrl}?t=${meetingToken}`;
     }
   } else {
     // Simulated token fallback for development/sandbox testing
@@ -116,6 +146,7 @@ router.post('/accept-consult/:requestId', verifyToken(['doctor']), async (req, r
 
   consult.roomUrl = roomUrl;
   consult.meetingToken = meetingToken;
+  consult.providerStatus = providerStatus;
 
   // Log to AuditLog
   await AuditLog.create({
