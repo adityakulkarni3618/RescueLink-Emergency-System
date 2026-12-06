@@ -645,7 +645,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
 
   useEffect(() => {
     if (!socket || !connected) return;
-    socket.emit('register-user', { userId, location: userLocation });
+    const token = sessionStorage.getItem('rescuelink_token');
+    socket.emit('register-user', { userId, location: userLocation, token });
 
     if (sessionStorage.getItem('guest_auto_sos') === 'true' && userLocation) {
       sessionStorage.removeItem('guest_auto_sos');

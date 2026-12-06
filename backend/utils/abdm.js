@@ -19,11 +19,33 @@ class ABDMService {
     this.tokenExpiry = null;
   }
 
+  isLiveConfigured() {
+    const id = (process.env.ABDM_CLIENT_ID || '').trim();
+    const secret = (process.env.ABDM_CLIENT_SECRET || '').trim();
+    return !!(id && secret && !id.includes('your_') && !id.includes('SBX_000000') && !id.includes('SBX_00XXXX') && !secret.includes('xxxx-'));
+  }
+
+  isStrictMode() {
+    const { isStrictMode } = require('./config');
+    return isStrictMode();
+  }
+
+  unavailablePayload(extra = {}) {
+    return {
+      status: 'UNAVAILABLE',
+      reason: 'ABDM Client credentials (ABDM_CLIENT_ID / ABDM_CLIENT_SECRET) unconfigured for production gateway',
+      ...extra
+    };
+  }
+
   /**
    * Refreshes the ABDM Session Access Token.
    */
   async getAccessToken() {
-    if (!this.isLive) {
+    if (!this.isLiveConfigured()) {
+      if (this.isStrictMode()) {
+        return null;
+      }
       console.log('[ABDM MOCK] Mock Mode Access Token Requested');
       return 'mock_access_token';
     }
@@ -52,16 +74,9 @@ class ABDMService {
    * Verifies ABHA number or address.
    */
   async verifyAbhaAddress(abhaAddress) {
-    const { APP_MODE } = require('./config');
-    const currentMode = (process.env.APP_MODE || APP_MODE || '').toLowerCase();
-
-    if (!this.isLive) {
-      if (currentMode === 'pilot' || currentMode === 'production') {
-        return {
-          verified: false,
-          status: 'UNAVAILABLE',
-          reason: 'ABDM Client credentials (ABDM_CLIENT_ID / ABDM_CLIENT_SECRET) unconfigured for production gateway'
-        };
+    if (!this.isLiveConfigured()) {
+      if (this.isStrictMode()) {
+        return this.unavailablePayload({ verified: false });
       }
       console.log(`[ABDM MOCK] Verifying ABHA address: ${abhaAddress}`);
       // Simulate verification based on ABHA address pattern
@@ -107,9 +122,12 @@ class ABDMService {
    * Triggers an Aadhaar OTP verification to link health records.
    */
   async generateAadhaarOtp(aadhaarNumber) {
-    if (!this.isLive) {
+    if (!this.isLiveConfigured()) {
+      if (this.isStrictMode()) {
+        return this.unavailablePayload();
+      }
       console.log(`[ABDM MOCK] Generating Aadhaar OTP for: ${aadhaarNumber.slice(-4)}`);
-      return { transactionId: `TXN-AADHAAR-${Date.now()}`, mode: 'SIMULATED' };
+      return { transactionId: `TXN-AADHAAR-${Date.now()}`, mode: 'SIMULATED', status: 'SIMULATED' };
     }
 
     try {
@@ -135,9 +153,12 @@ class ABDMService {
    * Initializes Consent Consent Request flow.
    */
   async createConsentRequest(abhaAddress, requesterId, purpose = 'EMERGENCY') {
-    if (!this.isLive) {
+    if (!this.isLiveConfigured()) {
+      if (this.isStrictMode()) {
+        return this.unavailablePayload();
+      }
       console.log(`[ABDM MOCK] Consent requested for ${abhaAddress} by ${requesterId}`);
-      return { consentId: `CONSENT-${Date.now()}`, status: 'REQUESTED' };
+      return { consentId: `CONSENT-${Date.now()}`, status: 'REQUESTED', mode: 'SIMULATED' };
     }
 
     try {
@@ -185,7 +206,10 @@ class ABDMService {
    * Fetches longitudinal health records (FHIR bundles) once consent is approved.
    */
   async fetchHealthRecords(consentId) {
-    if (!this.isLive) {
+    if (!this.isLiveConfigured()) {
+      if (this.isStrictMode()) {
+        return this.unavailablePayload();
+      }
       console.log(`[ABDM MOCK] Fetching FHIR bundles for consent ID: ${consentId}`);
       return {
         resourceType: 'Bundle',
@@ -245,11 +269,14 @@ class ABDMService {
    * Ported inline auth method for initiating ABHA authentication flow.
    */
   async initiateAuth(abhaAddress) {
-    const token = await this.getAccessToken();
-    if (!this.isLive) {
+    if (!this.isLiveConfigured()) {
+      if (this.isStrictMode()) {
+        return this.unavailablePayload();
+      }
       console.log(`[ABDM MOCK] Requested auth for ${abhaAddress}`);
-      return { status: "SUCCESS", transactionId: `TXN-${Date.now()}` };
+      return { status: "SIMULATED", transactionId: `TXN-${Date.now()}` };
     }
+    const token = await this.getAccessToken();
     const response = await axios.post(`${this.gatewayUrl}/v0.5/users/auth/fetch-modes`, 
       {
         requestId: `REQ-${Date.now()}`,
@@ -267,21 +294,26 @@ class ABDMService {
   async confirmAuth(transactionId, otp, abhaAddress) {
     let patientName = 'ABDM Patient';
     let patientGender = 'U';
-    
-    const token = await this.getAccessToken();
-    if (this.isLive) {
-      const response = await axios.post(`${this.gatewayUrl}/v0.5/users/auth/on-confirm`, 
-        {
-          requestId: `REQ-${Date.now()}`,
-          timestamp: new Date().toISOString(),
-          transactionId: transactionId,
-          credential: { authCode: otp }
-        },
-        { headers: { 'Authorization': `Bearer ${token}`, 'X-CM-ID': 'sbx' } }
-      );
-      patientName = response.data.auth?.patient?.name || patientName;
-      patientGender = response.data.auth?.patient?.gender || patientGender;
+
+    if (!this.isLiveConfigured()) {
+      if (this.isStrictMode()) {
+        return this.unavailablePayload();
+      }
+      return { name: patientName, gender: patientGender, status: 'SIMULATED' };
     }
+
+    const token = await this.getAccessToken();
+    const response = await axios.post(`${this.gatewayUrl}/v0.5/users/auth/on-confirm`,
+      {
+        requestId: `REQ-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        transactionId: transactionId,
+        credential: { authCode: otp }
+      },
+      { headers: { 'Authorization': `Bearer ${token}`, 'X-CM-ID': 'sbx' } }
+    );
+    patientName = response.data.auth?.patient?.name || patientName;
+    patientGender = response.data.auth?.patient?.gender || patientGender;
 
     return { name: patientName, gender: patientGender };
   }
