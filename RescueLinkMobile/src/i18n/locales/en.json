@@ -1,0 +1,130 @@
+{
+  "langName": "English",
+  "speechLocale": "en-IN",
+  "common": {
+    "selectLanguage": "Language",
+    "close": "CLOSE",
+    "saveChanges": "SAVE CHANGES",
+    "saving": "SAVING...",
+    "notProvided": "Not provided",
+    "unknown": "UNKNOWN",
+    "cancel": "Cancel"
+  },
+  "sos": {
+    "emergencyDispatchBtn": "SOS EMERGENCY",
+    "findingAmbulance": "FINDING AMBULANCE...",
+    "connectingNetwork": "Connecting you to city response network...",
+    "alertsNearest": "Instantly alerts nearest ambulance",
+    "guestEmergencyDispatch": "GUEST EMERGENCY DISPATCH (NO LOGIN)",
+    "sosNotesLabel": "SOS EMERGENCY NOTES / SYMPTOMS",
+    "sosNotesPlaceholder": "Speak or type emergency details (chest pain, breathing trouble, road accident)...",
+    "voiceNoteStart": "Speak Notes",
+    "voiceNoteListening": "Listening...",
+    "voiceNoteUnsupported": "Web Speech API is not supported in this browser.",
+    "voiceLanguageLabel": "Voice Input Language",
+    "voiceSosLabel": "VOICE SOS",
+    "voiceSosListening": "Listening...",
+    "voiceSosHint": "Say \"Help\"",
+    "statusLabel": "STATUS",
+    "gatewayActive": "GATEWAY: ACTIVE",
+    "patientNameLabel": "Patient / Caller",
+    "mobileHoldText": "TAP AND HOLD BUTTON FOR EMERGENCY ASSISTANCE",
+    "mobileTitle": "RESCUELINK PATIENT SOS",
+    "mobileCountdownTitle": "DISPATCHING EMERGENCY HELP IN",
+    "mobileCancelSos": "CANCEL SOS",
+    "mobileNearbyAmbulances": "Nearby Ambulances",
+    "mobileGpsUnavailable": "GPS UNAVAILABLE — Grant location access to view map",
+    "mobileCprGuide": "CPR Guide",
+    "mobileFirstAid": "First Aid"
+  },
+  "portal": {
+    "title": "PATIENT EMER-HEALTH PORTAL",
+    "abhaLinkId": "ABHA Link ID",
+    "unlinked": "UNLINKED",
+    "qrPassport": "LOCKSCREEN QR PASSPORT",
+    "hl7Secured": "HL7 SECURED END-TO-END",
+    "loading": "INITIALIZING PATIENT SECURE DATABASE FEED...",
+    "tabs": {
+      "overview": "PROFILE OVERVIEW",
+      "incidents": "DISPATCH HISTORY",
+      "vitals": "HEART & VITAL TRENDS",
+      "prescriptions": "DISCHARGE PRESCRIPTIONS",
+      "profile": "MANAGE PROFILE"
+    },
+    "demographics": "DEMOGRAPHICS",
+    "medicalProfile": "MEDICAL PROFILE & ALLERGIES",
+    "fields": {
+      "fullName": "Full Name",
+      "email": "Email",
+      "mobile": "Mobile",
+      "dob": "Date of Birth",
+      "gender": "Gender",
+      "abhaAddress": "ABHA Address",
+      "bloodGroup": "Blood Group",
+      "allergies": "Drug / Food Allergies",
+      "chronicConditions": "Chronic Conditions",
+      "noAllergies": "No allergies recorded",
+      "noChronic": "No chronic conditions recorded"
+    },
+    "mobileProfileRole": "RESCUELINK REGISTERED PATIENT",
+    "mobileAbhaLabel": "ABHA HEALTH ID NUMBER",
+    "mobileUnlinkBtn": "Unlink Health Card"
+  },
+  "cpr": {
+    "emergencyModeTitle": "CPR GUIDANCE — EMERGENCY MODE",
+    "stayCalm": "Stay calm. You can save a life. Follow each step carefully.",
+    "stepByStepTitle": "CPR STEP-BY-STEP GUIDE",
+    "introSubtext": "High-quality CPR doubles survival rates. Keep going until ambulance arrives.",
+    "startMetronome": "START CPR METRONOME",
+    "learnSteps": "LEARN THE STEPS",
+    "stopCpr": "STOP CPR",
+    "startCpr": "START CPR",
+    "stepPrefix": "STEP",
+    "pushLabel": "PUSH",
+    "cards": {
+      "rateLabel": "COMPRESSION RATE",
+      "rateValue": "100-120",
+      "rateUnit": "per minute",
+      "depthLabel": "COMPRESSION DEPTH",
+      "depthValue": "5-6",
+      "depthUnit": "centimeters",
+      "ratioLabel": "CYCLE RATIO",
+      "ratioValue": "30:2",
+      "ratioUnit": "compressions:breaths"
+    },
+    "mobileTitle": "EMERGENCY CPR ASSISTANT",
+    "mobileSubtitle": "Match chest compressions to the flashing rhythm",
+    "steps": {
+      "1": {
+        "title": "CHECK SCENE & RESPONSIVENESS",
+        "desc": "Ensure area is safe. Tap shoulders firmly and shout \"Are you okay?\"",
+        "detail": "Do not move the patient unless in immediate danger (fire, traffic, collapse)."
+      },
+      "2": {
+        "title": "CALL EMERGENCY & SOS",
+        "desc": "If unresponsive, trigger SOS immediately and shout for an AED.",
+        "detail": "Ambulance dispatch is already alerted. Keep phone on speaker."
+      },
+      "3": {
+        "title": "CHECK BREATHING",
+        "desc": "Look, listen, feel for 10 seconds",
+        "detail": "Tilt head back, lift chin. If not breathing normally, begin CPR."
+      },
+      "4": {
+        "title": "HAND PLACEMENT",
+        "desc": "Place heel of one hand on the center of the chest (lower half of breastbone).",
+        "detail": "Place second hand on top, interlock fingers, lock elbows straight."
+      },
+      "5": {
+        "title": "RESCUE BREATHS (30:2) / COMPRESSIONS",
+        "desc": "Push hard and fast — 5 to 6 cm deep — and give 2 breaths every 30 compressions if trained.",
+        "detail": "Follow the 110 BPM metronome pulse without stopping until paramedics take over."
+      },
+      "6": {
+        "title": "USE AED IF AVAILABLE",
+        "desc": "Turn on AED and follow voice instructions",
+        "detail": "Do not touch patient when AED is analyzing or delivering shock."
+      }
+    }
+  }
+}

@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage'; // Profile storage hook
+import i18n, { SupportedLanguage } from '../../i18n';
+import LanguageSwitcher from '../../components/LanguageSwitcher';
 
 export default function PatientProfileScreen() {
   const [user, setUser] = useState<any>(null);
+  const [lang, setLang] = useState<SupportedLanguage>((i18n.language as SupportedLanguage) || 'en');
 
   useEffect(() => {
     loadUser();
@@ -18,7 +21,7 @@ export default function PatientProfileScreen() {
 
   const unlinkAbha = () => {
     Alert.alert('Unlink ABHA', 'Are you sure you want to remove your linked ABHA Health ID?', [
-      { text: 'Cancel', style: 'cancel' },
+      { text: i18n.t('common.cancel', { lng: lang }), style: 'cancel' },
       {
         text: 'UNLINK',
         style: 'destructive',
@@ -31,15 +34,16 @@ export default function PatientProfileScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.card}>
+      <LanguageSwitcher currentLang={lang} onChange={setLang} />
+      <View style={[styles.card, { marginTop: 16 }]}>
         <Text style={styles.name}>{user?.name || 'Jane Doe'}</Text>
-        <Text style={styles.role}>RESCUELINK REGISTERED PATIENT</Text>
+        <Text style={styles.role}>{i18n.t('portal.mobileProfileRole', { lng: lang })}</Text>
         <View style={styles.divider} />
-        <Text style={styles.label}>ABHA HEALTH ID NUMBER</Text>
+        <Text style={styles.label}>{i18n.t('portal.mobileAbhaLabel', { lng: lang })}</Text>
         <Text style={styles.val}>{user?.abha_number || '91-1234-5678-9012'}</Text>
         
         <TouchableOpacity style={styles.unlinkBtn} onPress={unlinkAbha}>
-          <Text style={styles.unlinkText}>Unlink Health Card</Text>
+          <Text style={styles.unlinkText}>{i18n.t('portal.mobileUnlinkBtn', { lng: lang })}</Text>
         </TouchableOpacity>
       </View>
     </View>

@@ -5,11 +5,15 @@ import * as Speech from 'expo-speech';
 import MapView, { Marker } from 'react-native-maps';
 import AsyncStorage from '@react-native-async-storage/async-storage'; // Storage helper hook
 import axios from 'axios';
+import io from 'socket.io-client';
 import { API_BASE_URL, SOCKET_URL } from '../../config/api';
+import i18n, { SupportedLanguage } from '../../i18n';
+import LanguageSwitcher from '../../components/LanguageSwitcher';
 
 const SERVER_URL = API_BASE_URL;
 
 export default function PatientHomeScreen({ navigation }: any) {
+  const [lang, setLang] = useState<SupportedLanguage>((i18n.language as SupportedLanguage) || 'en');
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [nearbyAmbulances, setNearbyAmbulances] = useState<any[]>([]);
@@ -20,7 +24,7 @@ export default function PatientHomeScreen({ navigation }: any) {
 
   useEffect(() => {
     // Connect socket
-    socketRef.current = io(SERVER_URL);
+    socketRef.current = io(SOCKET_URL);
     
     // Track location and fetch nearby ambulances
     (async () => {
@@ -128,18 +132,19 @@ export default function PatientHomeScreen({ navigation }: any) {
     <View style={styles.container}>
       {countdown !== null ? (
         <View style={styles.countdownContainer}>
-          <Text style={styles.countdownTitle}>DISPATCHING EMERGENCY HELP IN</Text>
+          <Text style={styles.countdownTitle}>{i18n.t('sos.mobileCountdownTitle', { lng: lang })}</Text>
           <Text style={styles.countdownNumber}>{countdown}</Text>
           <TouchableOpacity style={styles.cancelBtn} onPress={cancelSOS}>
-            <Text style={styles.cancelBtnText}>CANCEL SOS</Text>
+            <Text style={styles.cancelBtnText}>{i18n.t('sos.mobileCancelSos', { lng: lang })}</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <View style={{ flex: 1, width: '100%', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 40 }}>
           {/* Header */}
           <View style={{ alignItems: 'center' }}>
-            <Text style={styles.sysTitle}>RESCUELINK PATIENT SOS</Text>
-            <Text style={styles.sysSubtitle}>TAP AND HOLD BUTTON FOR EMERGENCY ASSISTANCE</Text>
+            <Text style={styles.sysTitle}>{i18n.t('sos.mobileTitle', { lng: lang })}</Text>
+            <Text style={styles.sysSubtitle}>{i18n.t('sos.mobileHoldText', { lng: lang })}</Text>
+            <LanguageSwitcher currentLang={lang} onChange={setLang} />
           </View>
 
           {/* SOS Circle Button */}
@@ -153,7 +158,7 @@ export default function PatientHomeScreen({ navigation }: any) {
 
           {/* Map & Quick Links */}
           <View style={{ width: '100%' }}>
-            <Text style={styles.subLabel}>Nearby Ambulances</Text>
+            <Text style={styles.subLabel}>{i18n.t('sos.mobileNearbyAmbulances', { lng: lang })}</Text>
             <MapView
               style={styles.map}
               region={{
@@ -171,10 +176,10 @@ export default function PatientHomeScreen({ navigation }: any) {
 
             <View style={styles.linksRow}>
               <TouchableOpacity style={styles.linkCard} onPress={() => navigation.navigate('CPR')}>
-                <Text style={styles.linkText}>🫀 CPR Guide</Text>
+                <Text style={styles.linkText}>🫀 {i18n.t('sos.mobileCprGuide', { lng: lang })}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.linkCard} onPress={() => Alert.alert('First Aid', 'Applying pressure on bleeding, keep patient warm.')}>
-                <Text style={styles.linkText}>🩹 First Aid</Text>
+              <TouchableOpacity style={styles.linkCard} onPress={() => Alert.alert(i18n.t('sos.mobileFirstAid', { lng: lang }), 'Applying pressure on bleeding, keep patient warm.')}>
+                <Text style={styles.linkText}>🩹 {i18n.t('sos.mobileFirstAid', { lng: lang })}</Text>
               </TouchableOpacity>
             </View>
           </View>
