@@ -3442,7 +3442,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
                         {(() => {
                           const incidentAnchor = assignedUser?.userLocation || location;
-                          const list = realHospitals;
+                          const list = Object.entries(networkHospitals || {}).map(([id, h]) => ({ id, ...h }));
                           if (!list || list.length === 0) {
                             return (
                               <div style={{ padding: 12, background: 'rgba(255,100,100,0.05)', border: '1px solid rgba(255,100,100,0.2)', borderRadius: 6, color: '#ff8888', fontSize: 11, textAlign: 'center', fontFamily: "'Share Tech Mono'" }}>
