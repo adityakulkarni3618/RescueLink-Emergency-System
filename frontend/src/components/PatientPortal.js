@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import LanguageSwitcher from './LanguageSwitcher';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import QrPassportModal from './QrPassportModal';
 import { API_BASE_URL } from '../config/api';
@@ -7,6 +9,7 @@ const getServerUrl = () => API_BASE_URL;
 
 
 export default function PatientPortal() {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState('overview');
   const [showQrModal, setShowQrModal] = useState(false);
   const [profile, setProfile] = useState(null);
@@ -183,7 +186,7 @@ export default function PatientPortal() {
   if (loading) {
     return (
       <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00c8ff', fontFamily: "'Orbitron'" }}>
-        INITIALIZING PATIENT SECURE DATABASE FEED...
+        {t('portal.loading')}
       </div>
     );
   }
@@ -191,12 +194,13 @@ export default function PatientPortal() {
   return (
     <div style={{ width: '100%', maxWidth: 1200, margin: '20px auto', padding: '0 20px', fontFamily: "'Rajdhani', sans-serif" }}>
       {/* Title Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, borderBottom: '1px solid rgba(0,200,255,0.15)', paddingBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, borderBottom: '1px solid rgba(0,200,255,0.15)', paddingBottom: 16, flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h2 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', margin: 0, fontSize: 24, letterSpacing: '0.1em' }}>🧍 PATIENT EMER-HEALTH PORTAL</h2>
-          <p style={{ color: 'rgba(160,200,255,0.6)', margin: '4px 0 0 0', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>ABHA Link ID: {profile?.abha_number || 'UNLINKED'}</p>
+          <h2 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', margin: 0, fontSize: 24, letterSpacing: '0.1em' }}>🧍 {t('portal.title')}</h2>
+          <p style={{ color: 'rgba(160,200,255,0.6)', margin: '4px 0 0 0', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>{t('portal.abhaLinkId')}: {profile?.abha_number || t('portal.unlinked')}</p>
         </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <LanguageSwitcher compact />
           <button
             onClick={() => setShowQrModal(true)}
             style={{
@@ -205,10 +209,10 @@ export default function PatientPortal() {
               fontFamily: "'Orbitron'", fontSize: 11, fontWeight: 'bold', cursor: 'pointer'
             }}
           >
-            📲 LOCKSCREEN QR PASSPORT
+            📲 {t('portal.qrPassport')}
           </button>
           <div style={{ padding: '8px 12px', background: 'rgba(0,255,136,0.1)', border: '1px solid #00ff88', borderRadius: 6, color: '#00ff88', fontSize: 11, fontFamily: "'Orbitron'", fontWeight: 'bold' }}>
-            🔒 HL7 SECURED END-TO-END
+            🔒 {t('portal.hl7Secured')}
           </div>
         </div>
       </div>
@@ -216,13 +220,13 @@ export default function PatientPortal() {
       {showQrModal && <QrPassportModal patientData={profile} onClose={() => setShowQrModal(false)} />}
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 20 }}>
+      <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
         {[
-          { id: 'overview', label: '📋 PROFILE OVERVIEW' },
-          { id: 'incidents', label: '🚑 DISPATCH HISTORY' },
-          { id: 'vitals', label: '📈 HEART & VITAL TRENDS' },
-          { id: 'prescriptions', label: '💊 DISCHARGE PRESCRIPTIONS' },
-          { id: 'profile', label: '⚙️ MANAGE PROFILE' }
+          { id: 'overview', label: `📋 ${t('portal.tabs.overview')}` },
+          { id: 'incidents', label: `🚑 ${t('portal.tabs.incidents')}` },
+          { id: 'vitals', label: `📈 ${t('portal.tabs.vitals')}` },
+          { id: 'prescriptions', label: `💊 ${t('portal.tabs.prescriptions')}` },
+          { id: 'profile', label: `⚙️ ${t('portal.tabs.profile')}` }
         ].map(tab => (
           <button
             key={tab.id}
@@ -251,16 +255,16 @@ export default function PatientPortal() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
             {/* Demographics block */}
             <div>
-              <h3 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', borderBottom: '1px solid rgba(0,200,255,0.1)', paddingBottom: 8 }}>DEMOGRAPHICS</h3>
+              <h3 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', borderBottom: '1px solid rgba(0,200,255,0.1)', paddingBottom: 8 }}>{t('portal.demographics')}</h3>
               <table style={{ width: '100%', borderCollapse: 'collapse', color: '#e0eaff', fontSize: 14 }}>
                 <tbody>
                   {[
-                    { label: 'Full Name', value: profile?.name },
-                    { label: 'Email', value: profile?.email },
-                    { label: 'Mobile', value: profile?.mobile || 'Not provided' },
-                    { label: 'Date of Birth', value: profile?.dob || 'Not provided' },
-                    { label: 'Gender', value: profile?.gender || 'Not provided' },
-                    { label: 'ABHA Address', value: profile?.abha_address || 'Not registered' }
+                    { label: t('portal.fields.fullName'), value: profile?.name },
+                    { label: t('portal.fields.email'), value: profile?.email },
+                    { label: t('portal.fields.mobile'), value: profile?.mobile || t('common.notProvided') },
+                    { label: t('portal.fields.dob'), value: profile?.dob || t('common.notProvided') },
+                    { label: t('portal.fields.gender'), value: profile?.gender || t('common.notProvided') },
+                    { label: t('portal.fields.abhaAddress'), value: profile?.abha_address || t('portal.unlinked') }
                   ].map(row => (
                     <tr key={row.label} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <td style={{ padding: '12px 0', color: 'rgba(160,200,255,0.6)' }}>{row.label}</td>
@@ -273,17 +277,17 @@ export default function PatientPortal() {
 
             {/* Medical Profile Block */}
             <div>
-              <h3 style={{ fontFamily: "'Orbitron'", color: '#ff4444', borderBottom: '1px solid rgba(255,68,68,0.2)', paddingBottom: 8 }}>MEDICAL PROFILE & ALLERGIES</h3>
+              <h3 style={{ fontFamily: "'Orbitron'", color: '#ff4444', borderBottom: '1px solid rgba(255,68,68,0.2)', paddingBottom: 8 }}>{t('portal.medicalProfile')}</h3>
               <table style={{ width: '100%', borderCollapse: 'collapse', color: '#e0eaff', fontSize: 14 }}>
                 <tbody>
                   {[
-                    { label: 'Blood Group', value: profile?.blood_group || 'UNKNOWN' },
-                    { label: 'Drug / Food Allergies', value: profile?.allergies || 'No allergies recorded' },
-                    { label: 'Chronic Conditions', value: profile?.chronic_conditions || 'No chronic conditions recorded' }
+                    { label: t('portal.fields.bloodGroup'), value: profile?.blood_group || t('common.unknown'), isBlood: true },
+                    { label: t('portal.fields.allergies'), value: profile?.allergies || t('portal.fields.noAllergies') },
+                    { label: t('portal.fields.chronicConditions'), value: profile?.chronic_conditions || t('portal.fields.noChronic') }
                   ].map(row => (
                     <tr key={row.label} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <td style={{ padding: '12px 0', color: 'rgba(160,200,255,0.6)' }}>{row.label}</td>
-                      <td style={{ padding: '12px 0', fontWeight: 'bold', textAlign: 'right', color: row.label === 'Blood Group' ? '#ff4444' : '#e0eaff' }}>{row.value}</td>
+                      <td style={{ padding: '12px 0', fontWeight: 'bold', textAlign: 'right', color: row.isBlood ? '#ff4444' : '#e0eaff' }}>{row.value}</td>
                     </tr>
                   ))}
                 </tbody>
