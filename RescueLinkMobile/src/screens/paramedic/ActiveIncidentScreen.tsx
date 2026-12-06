@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView, Switch } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
@@ -10,9 +10,17 @@ import axios from 'axios';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import BleManager from 'react-native-ble-manager';
 
-import { API_BASE_URL } from '../../config/api';
+import { SOCKET_URL } from '../../config/api';
+import {
+  GPSCoordinates,
+  GPSPermissionResult,
+  GPSStatus,
+  evaluateGPSStatus,
+  formatLocationObject,
+  requestParamedicLocationPermissions
+} from '../../services/gpsProvider';
 
-const SERVER_URL = API_BASE_URL;
+const SERVER_URL = SOCKET_URL;
 const BACKGROUND_GPS_TASK = 'RESCUELINK_BACKGROUND_GPS';
 
 // Register background location task
@@ -23,22 +31,32 @@ TaskManager.defineTask(BACKGROUND_GPS_TASK, async ({ data, error }) => {
   }
   if (data) {
     const { locations }: any = data;
-    const location = locations[0];
+    const location = locations && locations[0];
     if (location) {
-      const { latitude, longitude, speed, heading, accuracy } = location.coords;
-      console.log('[BG GPS UPDATE]', latitude, longitude);
-      
-      // Save locally to offline queue if offline, or emit socket event
-      const socket = io(SERVER_URL);
-      socket.emit('location-update', {
-        lat: latitude,
-        lng: longitude,
-        speed: speed ? Math.round(speed * 3.6) : 0, // m/s to km/h
-        heading,
-        accuracy
-      });
-      // Disconnect socket client immediately to avoid leaking handles in background
-      setTimeout(() => socket.disconnect(), 1000);
+      const formatted = formatLocationObject(location);
+      console.log('[BG GPS UPDATE]', formatted.latitude, formatted.longitude);
+
+      try {
+        const token = await AsyncStorage.getItem('rescueLinkJWT');
+        if (!token) return;
+        const socket = io(SERVER_URL, { auth: { token }, query: { role: 'ambulance' }, transports: ['websocket'] });
+        socket.on('connect', () => {
+          socket.emit('location-update', {
+            lat: formatted.latitude,
+            lng: formatted.longitude,
+            speed: formatted.speedKmh,
+            heading: formatted.heading,
+            accuracy: formatted.accuracy,
+            gpsStatus: 'LIVE'
+          });
+          setTimeout(() => socket.disconnect(), 800);
+        });
+        socket.on('connect_error', () => {
+          socket.disconnect();
+        });
+      } catch (e) {
+        console.warn('[BG GPS SOCKET WARN]', e);
+      }
     }
   }
 });
@@ -46,11 +64,14 @@ TaskManager.defineTask(BACKGROUND_GPS_TASK, async ({ data, error }) => {
 export default function ActiveIncidentScreen({ route, navigation }: any) {
   const { incidentId } = route.params || { incidentId: 'REQ-MOCK' };
   
-  // States
+  // States (never fabricate initial GPS coordinates)
   const [speed, setSpeed] = useState(0);
-  const [accuracy, setAccuracy] = useState(0);
-  const [currentCoords, setCurrentCoords] = useState<any>({ latitude: 18.5204, longitude: 73.8567 });
-  const [routeCoordinates, setRouteCoordinates] = useState<any[]>([]);
+  const [accuracy, setAccuracy] = useState<number | null>(null);
+  const [currentCoords, setCurrentCoords] = useState<GPSCoordinates | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<GPSStatus>('UNAVAILABLE');
+  const [gpsNotice, setGpsNotice] = useState<string>('Requesting GPS permission...');
+  const [gpsPermissions, setGpsPermissions] = useState<GPSPermissionResult | null>(null);
+  const [routeCoordinates, setRouteCoordinates] = useState<{ latitude: number; longitude: number }[]>([]);
   const [isOffline, setIsOffline] = useState(false);
   const [syncCount, setSyncCount] = useState(0);
   
@@ -72,29 +93,62 @@ export default function ActiveIncidentScreen({ route, navigation }: any) {
 
   // Refs
   const socketRef = useRef<any>(null);
+  const locationWatcherRef = useRef<Location.LocationSubscription | null>(null);
+  const currentCoordsRef = useRef<GPSCoordinates | null>(null);
+  const permissionsRef = useRef<GPSPermissionResult | null>(null);
+
+  useEffect(() => {
+    currentCoordsRef.current = currentCoords;
+  }, [currentCoords]);
+
+  useEffect(() => {
+    permissionsRef.current = gpsPermissions;
+  }, [gpsPermissions]);
 
   useEffect(() => {
     // 1. Keep awake
     activateKeepAwakeAsync();
 
-    // 2. Sockets init
-    socketRef.current = io(SERVER_URL);
-    socketRef.current.on('connect', () => {
-      console.log('[SOCKET] Connected in active incident:', incidentId);
-      setIsOffline(false);
-      triggerSyncOfflineQueues();
-    });
-    socketRef.current.on('connect_error', () => {
-      setIsOffline(true);
-    });
+    // 2. Sockets init with JWT
+    (async () => {
+      const token = await AsyncStorage.getItem('rescueLinkJWT');
+      socketRef.current = io(SERVER_URL, {
+        auth: token ? { token } : undefined,
+        query: { role: 'ambulance' }
+      });
+      socketRef.current.on('connect', () => {
+        console.log('[SOCKET] Connected in active incident:', incidentId);
+        setIsOffline(false);
+        triggerSyncOfflineQueues();
+      });
+      socketRef.current.on('connect_error', () => {
+        setIsOffline(true);
+      });
+    })();
 
-    // 3. Start Location Watchers
+    // 3. Start Location Watchers with explicit permissions
     startLocationTracking();
 
-    // 4. Initialize BLE Manager
+    // 4. Periodically evaluate GPSProvider STALE / UNAVAILABLE state
+    const staleTimer = setInterval(() => {
+      const perm = permissionsRef.current;
+      const evaluated = evaluateGPSStatus(
+        currentCoordsRef.current,
+        Boolean(perm?.foregroundGranted),
+        Boolean(perm?.servicesEnabled),
+        Date.now()
+      );
+      setGpsStatus(evaluated);
+      if (evaluated === 'STALE') {
+        setGpsNotice('GPS signal stale (>15s since last satellite fix). Holding last verified fix.');
+      }
+    }, 3000);
+
+    // 5. Initialize BLE Manager
     BleManager.start({ showAlert: true });
 
     return () => {
+      clearInterval(staleTimer);
       stopLocationTracking();
       if (socketRef.current) socketRef.current.disconnect();
     };
@@ -147,58 +201,96 @@ export default function ActiveIncidentScreen({ route, navigation }: any) {
     setNews2(score);
   };
 
-  // ─── LOCATION ENGINE ───
+  // ─── LOCATION ENGINE (GPSProvider: LIVE / STALE / UNAVAILABLE) ───
   const startLocationTracking = async () => {
     try {
-      // Background Location
-      const isRegistered = await TaskManager.isTaskRegisteredAsync(BACKGROUND_GPS_TASK);
-      if (!isRegistered) {
-        await Location.startLocationUpdatesAsync(BACKGROUND_GPS_TASK, {
-          accuracy: Location.Accuracy.High,
-          timeInterval: 3000,
-          distanceInterval: 5,
-          foregroundService: {
-            notificationTitle: "RescueLink Background GPS",
-            notificationBody: "Streaming real-time coordinates to trauma center.",
-            notificationColor: "#00c8ff"
-          }
-        });
+      const perm = await requestParamedicLocationPermissions();
+      setGpsPermissions(perm);
+      setGpsNotice(perm.message);
+
+      if (!perm.servicesEnabled || !perm.foregroundGranted) {
+        setGpsStatus('UNAVAILABLE');
+        setCurrentCoords(null);
+        setAccuracy(null);
+        setSpeed(0);
+        return;
       }
 
-      // Foreground watch
-      await Location.watchPositionAsync(
+      if (perm.backgroundGranted) {
+        const isRegistered = await TaskManager.isTaskRegisteredAsync(BACKGROUND_GPS_TASK);
+        if (!isRegistered) {
+          await Location.startLocationUpdatesAsync(BACKGROUND_GPS_TASK, {
+            accuracy: Location.Accuracy.High,
+            timeInterval: 3000,
+            distanceInterval: 5,
+            foregroundService: {
+              notificationTitle: 'RescueLink Background GPS',
+              notificationBody: 'Streaming real-time ambulance coordinates to trauma center.',
+              notificationColor: '#00c8ff'
+            }
+          });
+        }
+      }
+
+      // Remove any previous foreground watcher before starting a new one
+      if (locationWatcherRef.current) {
+        locationWatcherRef.current.remove();
+        locationWatcherRef.current = null;
+      }
+
+      locationWatcherRef.current = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, timeInterval: 3000, distanceInterval: 5 },
         (loc) => {
-          const { latitude, longitude, speed: mps, heading, accuracy: acc } = loc.coords;
-          const kph = mps ? Math.round(mps * 3.6) : 0;
-          setSpeed(kph);
-          setAccuracy(acc ? Math.round(acc) : 0);
-          setCurrentCoords({ latitude, longitude });
-          setRouteCoordinates(prev => [...prev, { latitude, longitude }]);
+          const formatted = formatLocationObject(loc);
+          setSpeed(formatted.speedKmh);
+          setAccuracy(formatted.accuracy);
+          setCurrentCoords(formatted);
+          setGpsStatus('LIVE');
+          setGpsNotice(
+            perm.backgroundGranted
+              ? 'LIVE telemetry active (Foreground + Background)'
+              : 'LIVE foreground telemetry (Background permission denied)'
+          );
+          setRouteCoordinates((prev) => [...prev, { latitude: formatted.latitude, longitude: formatted.longitude }]);
 
-          // Emit to server
           if (socketRef.current && socketRef.current.connected) {
             socketRef.current.emit('location-update', {
               incidentId,
-              lat: latitude,
-              lng: longitude,
-              speed: kph,
-              heading,
-              accuracy: acc
+              lat: formatted.latitude,
+              lng: formatted.longitude,
+              speed: formatted.speedKmh,
+              heading: formatted.heading,
+              accuracy: formatted.accuracy,
+              gpsStatus: 'LIVE'
             });
           } else {
-            queueOfflineData('gps', { latitude, longitude, speed: kph, timestamp: Date.now() });
+            queueOfflineData('gps', {
+              latitude: formatted.latitude,
+              longitude: formatted.longitude,
+              speed: formatted.speedKmh,
+              timestamp: formatted.timestamp
+            });
           }
         }
       );
     } catch (err) {
       console.error('[LOCATION TRACKING ERROR]', err);
+      setGpsStatus('UNAVAILABLE');
+      setGpsNotice('Failed to initialize GPS sensor. Coordinates UNAVAILABLE.');
+      setCurrentCoords(null);
     }
   };
 
   const stopLocationTracking = async () => {
     try {
-      await Location.stopLocationUpdatesAsync(BACKGROUND_GPS_TASK);
+      if (locationWatcherRef.current) {
+        locationWatcherRef.current.remove();
+        locationWatcherRef.current = null;
+      }
+      const isRegistered = await TaskManager.isTaskRegisteredAsync(BACKGROUND_GPS_TASK);
+      if (isRegistered) {
+        await Location.stopLocationUpdatesAsync(BACKGROUND_GPS_TASK);
+      }
     } catch (e) {
       console.log('[GPS BG STOP ERR]', e);
     }
@@ -361,32 +453,54 @@ export default function ActiveIncidentScreen({ route, navigation }: any) {
         </View>
       ) : null}
 
+      {/* GPSProvider Status Banner (LIVE / STALE / UNAVAILABLE) */}
+      <View style={[
+        styles.gpsStatusBanner,
+        gpsStatus === 'LIVE' ? styles.gpsBannerLive : gpsStatus === 'STALE' ? styles.gpsBannerStale : styles.gpsBannerUnavailable
+      ]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.gpsBannerTitle}>GPSProvider: {gpsStatus}</Text>
+          <Text style={styles.gpsBannerBody}>{gpsNotice}</Text>
+        </View>
+        {(!gpsPermissions?.foregroundGranted || !gpsPermissions?.backgroundGranted || !gpsPermissions?.servicesEnabled) && (
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity style={styles.gpsPermBtn} onPress={startLocationTracking}>
+              <Text style={styles.gpsPermBtnText}>RETRY</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.gpsPermBtn} onPress={() => Linking.openSettings()}>
+              <Text style={styles.gpsPermBtnText}>SETTINGS</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
       {/* Map View */}
-      <MapView
-        style={styles.map}
-        initialRegion={{
-          latitude: currentCoords.latitude,
-          longitude: currentCoords.longitude,
-          latitudeDelta: 0.01,
-          longitudeDelta: 0.01
-        }}
-        region={{
-          latitude: currentCoords.latitude,
-          longitude: currentCoords.longitude,
-          latitudeDelta: 0.005,
-          longitudeDelta: 0.005
-        }}
-      >
-        <Marker coordinate={currentCoords} title="Ambulance" pinColor="blue" />
-        {routeCoordinates.length > 1 ? (
-          <Polyline coordinates={routeCoordinates} strokeWidth={4} strokeColor="#00c8ff" />
-        ) : null}
-      </MapView>
+      {currentCoords ? (
+        <MapView
+          style={styles.map}
+          region={{
+            latitude: currentCoords.latitude,
+            longitude: currentCoords.longitude,
+            latitudeDelta: 0.005,
+            longitudeDelta: 0.005
+          }}
+        >
+          <Marker coordinate={currentCoords} title="Ambulance" pinColor="blue" />
+          {routeCoordinates.length > 1 ? (
+            <Polyline coordinates={routeCoordinates} strokeWidth={4} strokeColor="#00c8ff" />
+          ) : null}
+        </MapView>
+      ) : (
+        <View style={styles.mapUnavailableBox}>
+          <Text style={styles.mapUnavailableTitle}>📍 GPS COORDINATES UNAVAILABLE</Text>
+          <Text style={styles.mapUnavailableSub}>No simulated fallback coordinates are displayed. Grant Location Services to activate live tracking.</Text>
+        </View>
+      )}
 
       {/* GPS Diagnostics */}
       <View style={styles.diagnosticsRow}>
-        <Text style={styles.diagText}>Speed: {speed} km/h</Text>
-        <Text style={styles.diagText}>GPS Accuracy: {accuracy}m</Text>
+        <Text style={styles.diagText}>Speed: {currentCoords ? `${speed} km/h` : 'UNAVAILABLE'}</Text>
+        <Text style={styles.diagText}>GPS Accuracy: {accuracy !== null ? `${accuracy}m` : 'UNAVAILABLE'}</Text>
       </View>
 
       {/* BLE Connectivity */}
@@ -608,5 +722,70 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 14,
     letterSpacing: 1
+  },
+  gpsStatusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderBottomWidth: 1,
+    gap: 8
+  },
+  gpsBannerLive: {
+    backgroundColor: 'rgba(0, 255, 136, 0.12)',
+    borderBottomColor: 'rgba(0, 255, 136, 0.4)'
+  },
+  gpsBannerStale: {
+    backgroundColor: 'rgba(255, 184, 0, 0.15)',
+    borderBottomColor: 'rgba(255, 184, 0, 0.45)'
+  },
+  gpsBannerUnavailable: {
+    backgroundColor: 'rgba(255, 59, 48, 0.15)',
+    borderBottomColor: 'rgba(255, 59, 48, 0.45)'
+  },
+  gpsBannerTitle: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 12,
+    letterSpacing: 0.8
+  },
+  gpsBannerBody: {
+    color: 'rgba(220, 235, 255, 0.8)',
+    fontSize: 11,
+    marginTop: 2
+  },
+  gpsPermBtn: {
+    backgroundColor: 'rgba(0, 200, 255, 0.2)',
+    borderWidth: 1,
+    borderColor: '#00c8ff',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6
+  },
+  gpsPermBtnText: {
+    color: '#00c8ff',
+    fontSize: 10,
+    fontWeight: 'bold'
+  },
+  mapUnavailableBox: {
+    height: 180,
+    backgroundColor: 'rgba(255, 59, 48, 0.08)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 59, 48, 0.25)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24
+  },
+  mapUnavailableTitle: {
+    color: '#ff6b6b',
+    fontWeight: 'bold',
+    fontSize: 13,
+    letterSpacing: 0.8,
+    marginBottom: 6
+  },
+  mapUnavailableSub: {
+    color: 'rgba(220, 235, 255, 0.7)',
+    fontSize: 11,
+    textAlign: 'center'
   }
 });
