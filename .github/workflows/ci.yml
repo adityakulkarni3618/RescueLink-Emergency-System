@@ -1,64 +1,198 @@
-name: RescueLink CI Pipeline
+name: RescueLink Enterprise CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master, "feature/**"]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
 
 jobs:
   test-backend:
+    name: Backend Unit & Coverage Tests
     runs-on: ubuntu-latest
-    
     steps:
-    - name: Checkout Code
-      uses: actions/checkout@v3
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v3
-      with:
-        node-version: 18.x
-        cache: 'npm'
-        cache-dependency-path: backend/package-lock.json
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.x"
 
-    - name: Install Backend Dependencies
-      run: |
-        cd backend
-        npm ci
+      - name: Cache backend node_modules
+        id: cache-backend-deps
+        uses: actions/cache@v4
+        with:
+          path: backend/node_modules
+          key: ${{ runner.os }}-backend-nm-${{ hashFiles('backend/package-lock.json') }}
 
-    - name: Run Backend Tests
-      run: |
-        cd backend
-        npm test
-      env:
-        NODE_ENV: test
-        JWT_SECRET: test_secret_for_rescuelink_jest_tests_32_chars
-        ENCRYPTION_KEY: 2b7e151628aed2a6abf7158809cf4f3c2b7e151628aed2a6abf7158809cf4f3c
+      - name: Install backend dependencies
+        if: steps.cache-backend-deps.outputs.cache-hit != 'true'
+        working-directory: ./backend
+        run: npm ci
+
+      - name: Run Jest suite with coverage
+        working-directory: ./backend
+        env:
+          NODE_ENV: test
+          FORCE_SQLITE: "true"
+          DISABLE_MFA: "true"
+          JWT_SECRET: ci_test_jwt_secret_for_rescuelink_workflow
+          ENCRYPTION_KEY: "6161616161616161616161616161616161616161616161616161616161616161"
+        run: npx jest --runInBand --coverage
+
+  build-frontend:
+    name: Frontend Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.x"
+
+      - name: Cache frontend node_modules
+        id: cache-frontend-deps
+        uses: actions/cache@v4
+        with:
+          path: frontend/node_modules
+          key: ${{ runner.os }}-frontend-nm-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Install frontend dependencies
+        if: steps.cache-frontend-deps.outputs.cache-hit != 'true'
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Build production React bundle
+        working-directory: ./frontend
+        env:
+          CI: "false"
+        run: npm run build
+
+  e2e-playwright:
+    name: Playwright E2E (SQLite)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.x"
+
+      - name: Cache backend node_modules
+        id: cache-backend-deps
+        uses: actions/cache@v4
+        with:
+          path: backend/node_modules
+          key: ${{ runner.os }}-backend-nm-${{ hashFiles('backend/package-lock.json') }}
+
+      - name: Install backend dependencies
+        if: steps.cache-backend-deps.outputs.cache-hit != 'true'
+        working-directory: ./backend
+        run: npm ci
+
+      - name: Cache frontend node_modules
+        id: cache-frontend-deps
+        uses: actions/cache@v4
+        with:
+          path: frontend/node_modules
+          key: ${{ runner.os }}-frontend-nm-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Install frontend dependencies
+        if: steps.cache-frontend-deps.outputs.cache-hit != 'true'
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Cache e2e node_modules
+        id: cache-e2e-deps
+        uses: actions/cache@v4
+        with:
+          path: e2e/node_modules
+          key: ${{ runner.os }}-e2e-nm-${{ hashFiles('e2e/package-lock.json') }}
+
+      - name: Install e2e dependencies
+        if: steps.cache-e2e-deps.outputs.cache-hit != 'true'
+        working-directory: ./e2e
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        id: cache-pw-browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-pw-${{ hashFiles('e2e/package-lock.json') }}
+
+      - name: Install Chromium for Playwright
+        working-directory: ./e2e
+        run: npx playwright install chromium --with-deps
+
+      - name: Run emergency journey E2E test
+        working-directory: ./e2e
+        env:
+          CI: "true"
+        run: npx playwright test --reporter=list
+
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/test-results
+            e2e/playwright-report
+          retention-days: 7
+
+  security-audit:
+    name: Security Scan (Gitleaks & npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install & Run Gitleaks (working tree)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz -o gitleaks.tar.gz
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks detect --source . --no-git --config .gitleaks.toml --redact
+          rm -f gitleaks gitleaks.tar.gz
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.x"
+
+      - name: Audit backend npm packages (warn)
+        working-directory: ./backend
+        continue-on-error: true
+        run: npm audit --audit-level=moderate
+
+      - name: Audit frontend npm packages (warn)
+        working-directory: ./frontend
+        continue-on-error: true
+        run: npm audit --audit-level=moderate
+
+      - name: Audit mobile npm packages (warn)
+        working-directory: ./RescueLinkMobile
+        continue-on-error: true
+        run: npm audit --audit-level=moderate
 
   build-containers:
-    needs: test-backend
+    name: Verify Production Container Images
+    needs: [test-backend, build-frontend, e2e-playwright, security-audit]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    
     steps:
-    - name: Checkout Code
-      uses: actions/checkout@v3
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v2
+      - name: Build Backend Docker Image
+        run: docker build -t rescuelink-backend:ci -f backend/Dockerfile backend
 
-    - name: Build Server Image
-      uses: docker/build-push-action@v4
-      with:
-        context: .
-        file: Dockerfile
-        push: false
-        tags: rescuelink-server:latest
-
-    - name: Build Client Image
-      uses: docker/build-push-action@v4
-      with:
-        context: .
-        file: Dockerfile.client
-        push: false
-        tags: rescuelink-client:latest
+      - name: Build Frontend Docker Image
+        run: docker build -t rescuelink-frontend:ci -f Dockerfile .
