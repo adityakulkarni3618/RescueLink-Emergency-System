@@ -1,0 +1,95 @@
+{
+  "timestamp": "2026-12-06T16:45:28.601Z",
+  "targetUrl": "http://127.0.0.1:5056",
+  "hardware": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13450HX",
+    "cpuCores": 16,
+    "totalMemoryGB": 23.71,
+    "platform": "win32",
+    "arch": "x64",
+    "nodeVersion": "v24.13.0"
+  },
+  "restBenchmarks": [
+    {
+      "endpoint": "GET /health",
+      "name": "Liveness",
+      "totalRequests": 200,
+      "concurrency": 20,
+      "elapsedSeconds": 0.095,
+      "rps": 2095.18,
+      "errorCount": 0,
+      "count": 200,
+      "minMs": 3.82,
+      "meanMs": 8.79,
+      "p50Ms": 5.36,
+      "p95Ms": 30.7,
+      "p99Ms": 32.2,
+      "maxMs": 32.34
+    },
+    {
+      "endpoint": "GET /health/ready",
+      "name": "DB Readiness",
+      "totalRequests": 200,
+      "concurrency": 20,
+      "elapsedSeconds": 0.111,
+      "rps": 1807.58,
+      "errorCount": 0,
+      "count": 200,
+      "minMs": 5.17,
+      "meanMs": 10.72,
+      "p50Ms": 10.29,
+      "p95Ms": 16.57,
+      "p99Ms": 17.53,
+      "maxMs": 17.68
+    },
+    {
+      "endpoint": "GET /api/provider-status",
+      "name": "Provider Truth",
+      "totalRequests": 200,
+      "concurrency": 20,
+      "elapsedSeconds": 0.043,
+      "rps": 4646.32,
+      "errorCount": 0,
+      "count": 200,
+      "minMs": 0.93,
+      "meanMs": 4.06,
+      "p50Ms": 3.85,
+      "p95Ms": 6.01,
+      "p99Ms": 7.61,
+      "maxMs": 7.62
+    },
+    {
+      "endpoint": "POST /api/auth/guest-emergency",
+      "name": "Guest SOS Auth",
+      "totalRequests": 100,
+      "concurrency": 10,
+      "elapsedSeconds": 0.736,
+      "rps": 135.82,
+      "errorCount": 0,
+      "count": 100,
+      "minMs": 32.99,
+      "meanMs": 70.82,
+      "p50Ms": 72.09,
+      "p95Ms": 79.96,
+      "p99Ms": 87.55,
+      "maxMs": 95.05
+    }
+  ],
+  "socketBenchmark": {
+    "targetSockets": 50,
+    "connectedSockets": 50,
+    "connectErrors": 0,
+    "unexpectedDisconnects": 0,
+    "durationMs": 8000,
+    "vitalsFramesSent": 350,
+    "handshakeLatency": {
+      "count": 50,
+      "minMs": 86.88,
+      "meanMs": 89.73,
+      "p50Ms": 90.24,
+      "p95Ms": 92.89,
+      "p99Ms": 94,
+      "maxMs": 94
+    }
+  }
+}
