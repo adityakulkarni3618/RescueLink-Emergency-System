@@ -20,6 +20,7 @@ router.post('/verify-address', verifyToken(), validate(verifyAddressBody), async
   const { abhaAddress } = req.body;
   try {
     const result = await abdmService.verifyAbhaAddress(abhaAddress);
+    if (result?.status === 'UNAVAILABLE') return res.status(503).json(result);
     return res.json(result);
   } catch (err) {
     console.error('[ABDM ROUTE] Error verifying ABHA Address:', err.message);
@@ -35,6 +36,7 @@ router.post('/aadhaar-otp', verifyToken(), validate(aadhaarOtpBody), async (req,
   const { aadhaar } = req.body;
   try {
     const result = await abdmService.generateAadhaarOtp(aadhaar);
+    if (result?.status === 'UNAVAILABLE') return res.status(503).json(result);
     return res.json(result);
   } catch (err) {
     console.error('[ABDM ROUTE] Error generating Aadhaar OTP:', err.message);
@@ -51,6 +53,7 @@ router.post('/consent', verifyToken(), validate(consentRequestBody), async (req,
   try {
     const requesterId = req.user.hospital_id || 'RESCUELINK-HIU';
     const result = await abdmService.createConsentRequest(abhaAddress, requesterId, purpose);
+    if (result?.status === 'UNAVAILABLE') return res.status(503).json(result);
     return res.json(result);
   } catch (err) {
     console.error('[ABDM ROUTE] Error creating Consent Request:', err.message);
@@ -66,6 +69,7 @@ router.get('/records/:consentId', verifyToken(), async (req, res) => {
   const { consentId } = req.params;
   try {
     const records = await abdmService.fetchHealthRecords(consentId);
+    if (records?.status === 'UNAVAILABLE') return res.status(503).json(records);
     return res.json(records);
   } catch (err) {
     console.error('[ABDM ROUTE] Error fetching longitudinal records:', err.message);
@@ -81,6 +85,7 @@ router.post('/auth', verifyToken(), validate(verifyAddressBody), async (req, res
   const { abhaAddress } = req.body;
   try {
     const result = await abdmService.initiateAuth(abhaAddress);
+    if (result?.status === 'UNAVAILABLE') return res.status(503).json(result);
     return res.json(result);
   } catch (err) {
     console.error('[ABDM ROUTE] Error initiating ABHA Auth:', err.message);
@@ -96,6 +101,7 @@ router.post('/verify', verifyToken(), validate(abdmVerifyBody), async (req, res)
   const { transactionId, otp, abhaAddress } = req.body;
   try {
     const patientData = await abdmService.confirmAuth(transactionId, otp, abhaAddress);
+    if (patientData?.status === 'UNAVAILABLE') return res.status(503).json(patientData);
     
     // Create linked longitudinal record in Sequelize
     const whereClause = { abha_number: abhaAddress };
