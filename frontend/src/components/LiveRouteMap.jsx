@@ -71,7 +71,9 @@ export default function LiveRouteMap({
       center: initialCenter,
       zoom: 13,
       zoomControl: false,
-      attributionControl: false
+      attributionControl: false,
+      zoomAnimation: false,
+      fadeAnimation: false
     });
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -101,6 +103,7 @@ export default function LiveRouteMap({
       clearTimeout(invalidateTimer);
       window.removeEventListener('resize', handleResize);
       if (mapRef.current) {
+        try { mapRef.current.stop(); } catch (e) {}
         mapRef.current.remove();
         mapRef.current = null;
       }
@@ -154,7 +157,7 @@ export default function LiveRouteMap({
           lineJoin: 'round'
         }).addTo(map);
 
-        map.fitBounds(routePolylineRef.current.getBounds(), { padding: [40, 40] });
+        map.fitBounds(routePolylineRef.current.getBounds(), { padding: [40, 40], animate: false });
       } catch (err) {
         console.warn('[LiveRouteMap] Error rendering polyline bounds:', err);
       }

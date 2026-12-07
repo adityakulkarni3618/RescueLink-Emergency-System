@@ -443,6 +443,20 @@ function calcDist(pos1, pos2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function checkRouteCollision(routePath) {
+  if (!Array.isArray(routePath) || routePath.length === 0) return false;
+  const zones = Object.values(activeIncidentZones || {});
+  if (zones.length === 0) return false;
+  return zones.some(z => {
+    const zPos = z?.location || (z?.lat !== undefined ? { lat: z.lat, lng: z.lng } : null);
+    if (!zPos) return false;
+    return routePath.some(pt => {
+      const p = Array.isArray(pt) ? { lat: pt[0], lng: pt[1] } : pt;
+      return calcDist(p, zPos) <= 0.5;
+    });
+  });
+}
+
 function broadcastTrafficIncidents() {
   io.to('warroom').emit('traffic-incidents-update', activeIncidentZones);
   Object.values(activeRequests).forEach(req => {
@@ -2371,13 +2385,20 @@ io.on('connection', (socket) => {
     const lat = data.location?.lat || (account && account.lat) || 18.5204;
     const lng = data.location?.lng || (account && account.lng) || 73.8567;
 
-    const registryData = account ? {
-      name: account.name || data.name,
-      contactInfo: account.mobile || data.contactInfo,
-      driverName: account.driverName || data.driverName,
-      vehicleNo: account.vehicleNo || (ambulanceRecord && ambulanceRecord.vehicleNo) || data.vehicleNo,
-      type: account.unitType || (ambulanceRecord && ambulanceRecord.type) || data.type
-    } : {};
+    const registryData = {
+      id: (account && account.id) || (ambulanceRecord && ambulanceRecord.id) || data.id,
+      unitId: (account && account.vehicleNo) || (ambulanceRecord && ambulanceRecord.vehicleNo) || unitId,
+      name: (account && account.name) || (ambulanceRecord && ambulanceRecord.driverName) || data.name,
+      contactInfo: (account && account.mobile) || (ambulanceRecord && ambulanceRecord.contactInfo) || data.contactInfo,
+      driverName: (account && account.driverName) || (ambulanceRecord && ambulanceRecord.driverName) || data.driverName,
+      vehicleNo: (account && account.vehicleNo) || (ambulanceRecord && ambulanceRecord.vehicleNo) || data.vehicleNo || unitId,
+      type: (account && account.unitType) || (ambulanceRecord && ambulanceRecord.type) || data.type || 'ALS'
+    };
+
+    if (ambulanceRecord && ambulanceRecord.id) {
+      delete ambulances[`registry_amb_${ambulanceRecord.id}`];
+    }
+    delete ambulances[`registry_amb_${unitId}`];
 
     ambulances[socket.id] = { ...data, ...registryData, location: { lat, lng }, socketId: socket.id, available: true };
 
@@ -4040,6 +4061,7 @@ io.on('connection', (newSocket) => {
 // FIX H3: Boot sequence — wait for DB to be ready BEFORE accepting socket connections.
 // Previously, server.listen() could start accepting sockets before activeRequests was hydrated.
 async function startServer() {
+  const { APP_MODE } = require('./utils/config');
   try {
     // 1. Sync database (handles fallback to SQLite if Postgres is offline)
     await syncDatabase();
