@@ -622,6 +622,7 @@ app.use('/api/video', require('./routes/videoCall'));
 app.use('/api/ai', require('./routes/aiCopilot'));
 app.use('/api/admin', require('./routes/verification'));
 app.use('/api/abdm', require('./routes/abdm'));
+app.use('/api/video', require('./routes/videoCall'));
 
 app.post('/api/ai/predictive-hospital', async (req, res) => {
   const { lat, lng, news2 } = req.body;

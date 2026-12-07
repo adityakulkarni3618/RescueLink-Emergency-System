@@ -1,0 +1,7683 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "RescueLink Emergency Care Coordination API",
+    "version": "2.0.0",
+    "description": "REST and telemetry API specification for RescueLink EMS dispatch, ambulance streaming, hospital triage, ABDM Health Info Exchange, compliance audit, and clinical operations."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5000",
+      "description": "Local Development Server"
+    },
+    {
+      "url": "/",
+      "description": "Current Deployment Host"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT issued by /api/auth/login, /api/auth/verify-mfa, or /api/auth/guest-emergency"
+      },
+      "metricsToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-metrics-token",
+        "description": "Metrics scrape token matching METRICS_TOKEN environment variable"
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "Unauthorized access"
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "hosp@rescuelink.com"
+          },
+          "id": {
+            "type": "string",
+            "example": "MH12EM1080"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "example": "Pass@1234"
+          }
+        },
+        "required": [
+          "password"
+        ]
+      },
+      "GuestEmergencyRequest": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+919876543210"
+          },
+          "name": {
+            "type": "string",
+            "example": "Emergency Caller"
+          }
+        }
+      },
+      "HealthStatus": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "HEALTHY"
+          },
+          "mode": {
+            "type": "string",
+            "example": "demo"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Liveness probe",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/live": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Lightweight process probe",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Database connectivity readiness probe",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/provider-status": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Integration truthfulness snapshot (LIVE / ESTIMATED / SIMULATED / UNAVAILABLE)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/status": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Active incident and connected socket role counts",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "Observability"
+        ],
+        "summary": "Token-protected Prometheus metrics scrape endpoint",
+        "security": [
+          {
+            "metricsToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prometheus exposition format text",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Metrics disabled when METRICS_TOKEN is unset"
+          }
+        }
+      }
+    },
+    "/api/ai/predictive-hospital": {
+      "post": {
+        "tags": [
+          "AI Copilot"
+        ],
+        "summary": "Rank registered hospitals by ETA, bed capacity, and acuity",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "lat",
+                  "lng"
+                ],
+                "properties": {
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lng": {
+                    "type": "number"
+                  },
+                  "news2": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "example": {
+                "lat": 18.5204,
+                "lng": 73.8567,
+                "news2": 7
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Authenticate patient, hospital admin, paramedic, doctor, or city admin",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              },
+              "example": {
+                "email": "hosp.admin@rescuelink.com",
+                "password": "StrongPassword123!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/verify-mfa": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Complete TOTP / backup-code MFA challenge",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mfaToken",
+                  "totpCode"
+                ],
+                "properties": {
+                  "mfaToken": {
+                    "type": "string"
+                  },
+                  "totpCode": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "mfaToken": "sample-mfa-token",
+                "totpCode": "482910"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Invalidate active session and append audit record",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get authenticated caller profile",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/profile": {
+      "put": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Update authenticated patient clinical & emergency profile",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "mobile": {
+                    "type": "string"
+                  },
+                  "bloodGroup": {
+                    "type": "string"
+                  },
+                  "allergies": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "abhaAddress": {
+                    "type": "string"
+                  },
+                  "consentToShareData": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "example": {
+                "name": "Aarav Deshmukh",
+                "mobile": "+919876543210",
+                "bloodGroup": "O+",
+                "allergies": [
+                  "Penicillin"
+                ],
+                "consentToShareData": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/demo-token": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Issue demo token (dev/demo mode only)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "role": "hospital_admin"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/guest-emergency": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Issue short-lived guest patient JWT for unauthenticated SOS dispatch",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestEmergencyRequest"
+              },
+              "example": {
+                "phone": "+919876543210",
+                "name": "SOS Bystander"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Exchange refresh token for new access JWT",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "refreshToken",
+                  "userId"
+                ],
+                "properties": {
+                  "refreshToken": {
+                    "type": "string"
+                  },
+                  "userId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "refreshToken": "sample-refresh-token",
+                "userId": "33333333-3333-4333-8333-333333333333"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/register-ambulance": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Self-register an ambulance unit (pending admin verification)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "vehicleNo",
+                  "driverName",
+                  "password"
+                ],
+                "properties": {
+                  "vehicleNo": {
+                    "type": "string"
+                  },
+                  "driverName": {
+                    "type": "string"
+                  },
+                  "contactInfo": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "ALS",
+                      "BLS"
+                    ]
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lng": {
+                    "type": "number"
+                  }
+                }
+              },
+              "example": {
+                "vehicleNo": "MH12AB4567",
+                "driverName": "Rohan Patil",
+                "contactInfo": "+919822001122",
+                "type": "ALS",
+                "password": "StrongPassword123!",
+                "lat": 18.5204,
+                "lng": 73.8567
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/register-patient": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Register a new patient account with optional medical passport fields",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "mobile": {
+                    "type": "string"
+                  },
+                  "bloodGroup": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "name": "Meera Joshi",
+                "email": "meera@example.com",
+                "password": "StrongPassword123!",
+                "mobile": "+919811223344",
+                "bloodGroup": "B+"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/register-hospital": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Register a new hospital facility + admin account",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "password"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "adminEmail": {
+                    "type": "string"
+                  },
+                  "contactInfo": {
+                    "type": "string"
+                  },
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lng": {
+                    "type": "number"
+                  },
+                  "totalBeds": {
+                    "type": "integer"
+                  },
+                  "icuBeds": {
+                    "type": "integer"
+                  },
+                  "ventilators": {
+                    "type": "integer"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "name": "Pune Trauma Center",
+                "adminEmail": "admin@punetrauma.org",
+                "contactInfo": "+912025551234",
+                "lat": 18.528,
+                "lng": 73.874,
+                "totalBeds": 120,
+                "icuBeds": 24,
+                "ventilators": 14,
+                "password": "StrongPassword123!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/register-fleet-ambulance": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Register an ambulance unit owned by authenticated fleet operator",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "vehicleNo",
+                  "driverName"
+                ],
+                "properties": {
+                  "vehicleNo": {
+                    "type": "string"
+                  },
+                  "driverName": {
+                    "type": "string"
+                  },
+                  "contactInfo": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "vehicleNo": "MH14CD9090",
+                "driverName": "Vikram Kale",
+                "contactInfo": "+919890112233",
+                "type": "ALS",
+                "password": "StrongPassword123!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/register-admin": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create a war-room or city authority account (city_admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "authority": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "mobile": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "name": "Dr. S. Kulkarni",
+                "authority": "Pune Municipal EMS",
+                "email": "warroom@pmc.gov.in",
+                "mobile": "+919800001080",
+                "password": "StrongPassword123!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/war-room-authorities": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "List registered city/war-room authorities (city_admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/my-fleet": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "List ambulances managed by authenticated fleet owner",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/request-otp": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Request password-reset OTP",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "method",
+                  "contact"
+                ],
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "email",
+                      "sms"
+                    ]
+                  },
+                  "contact": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "method": "email",
+                "contact": "user@example.com"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/reset-password-otp": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Verify OTP and update password",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "contact",
+                  "otp",
+                  "newPassword"
+                ],
+                "properties": {
+                  "method": {
+                    "type": "string"
+                  },
+                  "contact": {
+                    "type": "string"
+                  },
+                  "otp": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "method": "email",
+                "contact": "user@example.com",
+                "otp": "123456",
+                "newPassword": "NewStrongPassword123!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/register-abha": {
+      "post": {
+        "tags": [
+          "Auth",
+          "ABDM"
+        ],
+        "summary": "Register patient via ABHA number/address",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "abhaNumber",
+                  "name"
+                ],
+                "properties": {
+                  "abhaNumber": {
+                    "type": "string"
+                  },
+                  "abhaAddress": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "bloodGroup": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "abhaNumber": "12-3456-7890-1234",
+                "abhaAddress": "aarav@sbx",
+                "name": "Aarav Deshmukh",
+                "bloodGroup": "O+"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/lookup-abha/{abhaId}": {
+      "get": {
+        "tags": [
+          "Auth",
+          "ABDM"
+        ],
+        "summary": "Lookup patient summary by ABHA ID",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "abhaId",
+            "in": "path",
+            "required": true,
+            "description": "14-digit ABHA number or address",
+            "schema": {
+              "type": "string"
+            },
+            "example": "12-3456-7890-1234"
+          }
+        ]
+      }
+    },
+    "/api/users/me/incidents": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Fetch authenticated patient incident history",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/me/vitals-history": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Fetch authenticated patient vitals history",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "List users (doctor / hospital_admin / city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Create user account (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "password",
+                  "role"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "name": "Dr. Kavita Rao",
+                "email": "kavita@hospital.org",
+                "password": "StrongPassword123!",
+                "role": "doctor"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Get user profile by ID",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "User UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Update user profile by ID",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "User UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "name": "Updated Name"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Delete user account (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "User UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/users/{id}/fcm-token": {
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Update Firebase Cloud Messaging push token",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "User UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fcm_token"
+                ],
+                "properties": {
+                  "fcm_token": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "fcm_token": "fcm_device_token_abc123"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}/change-password": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Change user password",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "User UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "currentPassword": "OldPassword1!",
+                "newPassword": "NewPassword2!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}/suspend": {
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Suspend user account (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "User UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/users/{id}/restore": {
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Restore suspended user account (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "User UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/users/consent/revoke": {
+      "post": {
+        "tags": [
+          "Users",
+          "Compliance"
+        ],
+        "summary": "Revoke DPDP patient telemetry consent",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patientId"
+                ],
+                "properties": {
+                  "patientId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "patientId": "patient-uuid-123"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ambulances": {
+      "get": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "List active ambulances",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ambulances/register": {
+      "post": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "Register ambulance record",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "vehicleNo",
+                  "driverName"
+                ],
+                "properties": {
+                  "vehicleNo": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "driverName": {
+                    "type": "string"
+                  },
+                  "contactInfo": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "vehicleNo": "KA01EM1001",
+                "type": "ALS",
+                "driverName": "Suresh Naik",
+                "contactInfo": "+919800000011",
+                "password": "StrongPassword123!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ambulances/{id}": {
+      "get": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "Get ambulance details by ID or vehicle number",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ambulance UUID or vehicleNo",
+            "schema": {
+              "type": "string"
+            },
+            "example": "KA01-E2E-001"
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "Delete ambulance (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ambulance UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/ambulances/{id}/settings": {
+      "put": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "Update ambulance unit checklist, crew, or oxygen capacity",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ambulance UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "oxygenCapacityLiters": 2000,
+                "driverName": "Rohan Patil"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ambulances/{id}/push-subscription": {
+      "put": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "Save Web Push subscription for ambulance console",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ambulance UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "subscription"
+                ],
+                "properties": {
+                  "subscription": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "subscription": {
+                  "endpoint": "https://push.example.com/sub/123",
+                  "keys": {
+                    "p256dh": "...",
+                    "auth": "..."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ambulances/{id}/change-password": {
+      "post": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "Change ambulance unit password",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ambulance UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "currentPassword": "OldPassword1!",
+                "newPassword": "NewPassword2!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ambulances/{id}/suspend": {
+      "put": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "Suspend ambulance unit (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ambulance UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/ambulances/{id}/restore": {
+      "put": {
+        "tags": [
+          "Ambulances"
+        ],
+        "summary": "Restore suspended ambulance unit (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ambulance UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/hospitals": {
+      "get": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "List active verified hospitals",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Create hospital record (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "lat",
+                  "lng"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "city": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lng": {
+                    "type": "number"
+                  },
+                  "contact_number": {
+                    "type": "string"
+                  },
+                  "total_beds": {
+                    "type": "integer"
+                  },
+                  "icu_beds": {
+                    "type": "integer"
+                  },
+                  "ventilators": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "example": {
+                "name": "Sassoon General Hospital",
+                "city": "Pune",
+                "state": "Maharashtra",
+                "lat": 18.525,
+                "lng": 73.871,
+                "contact_number": "+912026128000",
+                "total_beds": 250,
+                "icu_beds": 40,
+                "ventilators": 20
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hospitals/all": {
+      "get": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "List all hospitals including inactive/pending (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hospitals/register": {
+      "post": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Self-register hospital",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "city": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lng": {
+                    "type": "number"
+                  }
+                }
+              },
+              "example": {
+                "name": "Junnar Civil Hospital",
+                "city": "Junnar",
+                "state": "Maharashtra",
+                "lat": 19.208,
+                "lng": 73.875
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hospitals/purge-demo-entities": {
+      "get": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Remove seeded placeholder demo entities",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hospitals/{id}": {
+      "get": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Get hospital by ID",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Update hospital capacity & metadata",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "icu_beds": 18,
+                "ventilators": 10
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Delete hospital (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/hospitals/{id}/doctors": {
+      "get": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "List hospital physicians",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Add physician to hospital",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "specialty": {
+                    "type": "string"
+                  },
+                  "mobile": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "name": "Dr. Ananya Sen",
+                "email": "ananya@hospital.org",
+                "password": "StrongPassword123!",
+                "specialty": "Emergency Medicine",
+                "mobile": "+919822334455"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hospitals/{id}/doctors/{doctorId}": {
+      "put": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Update physician duty status",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "name": "doctorId",
+            "in": "path",
+            "required": true,
+            "description": "Doctor UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "isOnDuty": {
+                    "type": "boolean"
+                  },
+                  "doctorStatus": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "isOnDuty": true,
+                "doctorStatus": "AVAILABLE"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hospitals/{id}/beds": {
+      "get": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Get granular ER bed state",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Update granular ER bed occupancy",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "beds"
+                ],
+                "properties": {
+                  "beds": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "beds": [
+                  {
+                    "id": "Bed 01",
+                    "status": "AVAILABLE"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hospitals/{id}/push-subscription": {
+      "put": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Register Web Push subscription for hospital dashboard",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "subscription"
+                ],
+                "properties": {
+                  "subscription": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "subscription": {
+                  "endpoint": "https://push.example.com/hosp/1"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hospitals/{id}/suspend": {
+      "put": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Suspend hospital (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/hospitals/{id}/restore": {
+      "put": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Restore hospital (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/hospitals/{id}/change-password": {
+      "post": {
+        "tags": [
+          "Hospitals"
+        ],
+        "summary": "Change hospital admin password",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Hospital UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "currentPassword": "OldPassword1!",
+                "newPassword": "NewPassword2!"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/analytics": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "Citywide EMS KPIs, SLA adherence, and incident totals",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/analytics/heatmap": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "Emergency hotspot coordinate clusters",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/analytics/occupancy": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "Hospital ICU and bed utilization metrics",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/analytics/diagnostics": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "System persistence and engine diagnostics (admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit/logs": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Query immutable cryptographic audit trail",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit/unmask-alarm": {
+      "post": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Log emergency PHI break-glass unmask action",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patientId",
+                  "reason"
+                ],
+                "properties": {
+                  "patientId": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "patientName": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "patientId": "pat-101",
+                "reason": "Critical trauma airway handover",
+                "patientName": "John Doe"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit/consent-log": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Retrieve consent ledger events",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit/suspicious-activity": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Inspect flagged break-glass or anomalous auth events (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audit/verify": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Verify cryptographic hash chain integrity of audit log (city_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/blood/banks": {
+      "get": {
+        "tags": [
+          "Blood Bank"
+        ],
+        "summary": "List partner blood banks & unit stock",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/blood/requests": {
+      "get": {
+        "tags": [
+          "Blood Bank"
+        ],
+        "summary": "List active urgent blood requests",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/blood/request": {
+      "post": {
+        "tags": [
+          "Blood Bank"
+        ],
+        "summary": "Broadcast emergency blood group request",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "bloodType"
+                ],
+                "properties": {
+                  "bloodType": {
+                    "type": "string"
+                  },
+                  "location": {
+                    "type": "object"
+                  },
+                  "patientName": {
+                    "type": "string"
+                  },
+                  "urgency": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "bloodType": "O-",
+                "patientName": "Trauma Case #14",
+                "urgency": "CRITICAL",
+                "location": {
+                  "lat": 18.52,
+                  "lng": 73.85
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chronic/logs": {
+      "post": {
+        "tags": [
+          "Chronic Care"
+        ],
+        "summary": "Log patient longitudinal vitals & adherence",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patient_id"
+                ],
+                "properties": {
+                  "patient_id": {
+                    "type": "string"
+                  },
+                  "blood_glucose": {
+                    "type": "number"
+                  },
+                  "systolic_bp": {
+                    "type": "number"
+                  },
+                  "diastolic_bp": {
+                    "type": "number"
+                  },
+                  "medication_adherence": {
+                    "type": "boolean"
+                  },
+                  "symptoms": {
+                    "type": "string"
+                  },
+                  "asthma_inhaler_usage": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "example": {
+                "patient_id": "pat-001",
+                "blood_glucose": 142,
+                "systolic_bp": 138,
+                "diastolic_bp": 88,
+                "medication_adherence": true,
+                "symptoms": "Mild dyspnea"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chronic/logs/{patientId}": {
+      "get": {
+        "tags": [
+          "Chronic Care"
+        ],
+        "summary": "Fetch chronic monitoring logs for patient",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "patientId",
+            "in": "path",
+            "required": true,
+            "description": "Patient UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/chronic/predict-risk/{patientId}": {
+      "post": {
+        "tags": [
+          "Chronic Care"
+        ],
+        "summary": "Compute 48-hour deterioration risk index",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "patientId",
+            "in": "path",
+            "required": true,
+            "description": "Patient UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/cpr-network/register": {
+      "post": {
+        "tags": [
+          "CPR Network"
+        ],
+        "summary": "Register verified bystander CPR responder",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "phone",
+                  "latitude",
+                  "longitude"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "phone": {
+                    "type": "string"
+                  },
+                  "cpr_license_number": {
+                    "type": "string"
+                  },
+                  "certification_agency": {
+                    "type": "string"
+                  },
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  }
+                }
+              },
+              "example": {
+                "name": "Siddharth Gore",
+                "phone": "+919822009988",
+                "cpr_license_number": "IRCS-2026-441",
+                "certification_agency": "Indian Red Cross",
+                "latitude": 18.521,
+                "lng": 73.857,
+                "longitude": 73.857
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cpr-network/ping": {
+      "post": {
+        "tags": [
+          "CPR Network"
+        ],
+        "summary": "Update responder availability & coordinates",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "phone",
+                  "latitude",
+                  "longitude"
+                ],
+                "properties": {
+                  "phone": {
+                    "type": "string"
+                  },
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  },
+                  "is_active": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "example": {
+                "phone": "+919822009988",
+                "latitude": 18.522,
+                "longitude": 73.858,
+                "is_active": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cpr-network/nearby": {
+      "get": {
+        "tags": [
+          "CPR Network"
+        ],
+        "summary": "Find active CPR responders near incident",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "description": "Incident latitude",
+            "schema": {
+              "type": "string"
+            },
+            "example": "18.5204"
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "description": "Incident longitude",
+            "schema": {
+              "type": "string"
+            },
+            "example": "73.8567"
+          }
+        ]
+      }
+    },
+    "/api/cpr-network/alert": {
+      "post": {
+        "tags": [
+          "CPR Network"
+        ],
+        "summary": "Dispatch cardiac arrest alert to nearby CPR volunteers",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incidentId",
+                  "latitude",
+                  "longitude"
+                ],
+                "properties": {
+                  "incidentId": {
+                    "type": "string"
+                  },
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  },
+                  "victimCondition": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "incidentId": "inc-909",
+                "latitude": 18.5204,
+                "longitude": 73.8567,
+                "victimCondition": "Cardiac Arrest",
+                "address": "FC Road, Pune"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disaster/ndma-alerts": {
+      "get": {
+        "tags": [
+          "Disaster MCI"
+        ],
+        "summary": "Fetch active NDMA/disaster alerts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disaster/forward-108": {
+      "post": {
+        "tags": [
+          "Disaster MCI"
+        ],
+        "summary": "Escalate incident payload to State 108 command",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incident"
+                ],
+                "properties": {
+                  "incident": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "incident": {
+                  "id": "mci-101",
+                  "severity": "HIGH",
+                  "location": "Pune-Mumbai Expressway"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disaster/triage-tag": {
+      "post": {
+        "tags": [
+          "Disaster MCI"
+        ],
+        "summary": "Create START disaster triage tag",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incident_id",
+                  "tag_number",
+                  "start_triage_color"
+                ],
+                "properties": {
+                  "incident_id": {
+                    "type": "string"
+                  },
+                  "tag_number": {
+                    "type": "string"
+                  },
+                  "start_triage_color": {
+                    "type": "string",
+                    "enum": [
+                      "RED",
+                      "YELLOW",
+                      "GREEN",
+                      "BLACK"
+                    ]
+                  },
+                  "patient_age_group": {
+                    "type": "string"
+                  },
+                  "victim_name_or_alias": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "incident_id": "mci-101",
+                "tag_number": "TAG-007",
+                "start_triage_color": "RED",
+                "patient_age_group": "Adult",
+                "victim_name_or_alias": "Unknown Male #7"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disaster/triage-tags/{incidentId}": {
+      "get": {
+        "tags": [
+          "Disaster MCI"
+        ],
+        "summary": "List MCI triage tags for incident",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "incidentId",
+            "in": "path",
+            "required": true,
+            "description": "Incident UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/disaster/triage-tag/{tagId}": {
+      "put": {
+        "tags": [
+          "Disaster MCI"
+        ],
+        "summary": "Update MCI triage tag priority or transport unit",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tagId",
+            "in": "path",
+            "required": true,
+            "description": "Triage Tag UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "start_triage_color": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "assigned_transport_unit": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "start_triage_color": "YELLOW",
+                "status": "IN_TRANSIT",
+                "assigned_transport_unit": "MH12EM1080"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disaster/auto-balance-hospitals": {
+      "post": {
+        "tags": [
+          "Disaster MCI"
+        ],
+        "summary": "Compute surge bed load-balancing across nearby hospitals",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "primaryHospitalId": {
+                    "type": "string"
+                  },
+                  "patientLocation": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "primaryHospitalId": "11111111-1111-4111-8111-111111111111",
+                "patientLocation": {
+                  "lat": 18.52,
+                  "lng": 73.85
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/drone/fleet": {
+      "get": {
+        "tags": [
+          "Drone Dispatch"
+        ],
+        "summary": "List autonomous medical drone fleet telemetry",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/drone/dispatch": {
+      "post": {
+        "tags": [
+          "Drone Dispatch"
+        ],
+        "summary": "Dispatch AED / blood / antidote medical drone",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "target_lat",
+                  "target_lng",
+                  "payload_type"
+                ],
+                "properties": {
+                  "target_lat": {
+                    "type": "number"
+                  },
+                  "target_lng": {
+                    "type": "number"
+                  },
+                  "payload_type": {
+                    "type": "string"
+                  },
+                  "incident_id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "target_lat": 18.5204,
+                "target_lng": 73.8567,
+                "payload_type": "AED_KIT",
+                "incident_id": "inc-202"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/drone/telemetry": {
+      "post": {
+        "tags": [
+          "Drone Dispatch"
+        ],
+        "summary": "Ingest drone battery & GPS telemetry",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "drone_code",
+                  "current_lat",
+                  "current_lng"
+                ],
+                "properties": {
+                  "drone_code": {
+                    "type": "string"
+                  },
+                  "current_lat": {
+                    "type": "number"
+                  },
+                  "current_lng": {
+                    "type": "number"
+                  },
+                  "battery_pct": {
+                    "type": "number"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "drone_code": "RL-DRONE-01",
+                "current_lat": 18.521,
+                "current_lng": 73.857,
+                "battery_pct": 84,
+                "status": "EN_ROUTE"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erasure/request": {
+      "post": {
+        "tags": [
+          "Compliance"
+        ],
+        "summary": "Submit DPDP right-to-erasure request",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patient_id",
+                  "reason"
+                ],
+                "properties": {
+                  "patient_id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "patient_id": "pat-123",
+                "reason": "Patient completed care and requested record erasure."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erasure/pending": {
+      "get": {
+        "tags": [
+          "Compliance"
+        ],
+        "summary": "List pending erasure requests (admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erasure/review/{id}": {
+      "post": {
+        "tags": [
+          "Compliance"
+        ],
+        "summary": "Approve or reject erasure request (admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Pending erasure request UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "REJECTED"
+                    ]
+                  },
+                  "review_notes": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "status": "APPROVED",
+                "review_notes": "Verified patient identity; anonymization executed."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/his/admit": {
+      "post": {
+        "tags": [
+          "HIS"
+        ],
+        "summary": "Create hospital admission record for incident",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incidentId"
+                ],
+                "properties": {
+                  "incidentId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "incidentId": "inc-108"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/his/patient/{abhaNumber}": {
+      "get": {
+        "tags": [
+          "HIS"
+        ],
+        "summary": "Retrieve HIS patient record by ABHA number",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "abhaNumber",
+            "in": "path",
+            "required": true,
+            "description": "Patient ABHA identifier",
+            "schema": {
+              "type": "string"
+            },
+            "example": "12-3456-7890-1234"
+          }
+        ]
+      }
+    },
+    "/api/his/order/drug": {
+      "post": {
+        "tags": [
+          "HIS"
+        ],
+        "summary": "Place emergency pharmacy order",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patientId",
+                  "drugName"
+                ],
+                "properties": {
+                  "patientId": {
+                    "type": "string"
+                  },
+                  "drugName": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "patientId": "pat-101",
+                "drugName": "Atropine 0.6mg IV"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/his/discharge/{incidentId}": {
+      "post": {
+        "tags": [
+          "HIS"
+        ],
+        "summary": "Finalize HIS clinical discharge summary",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "incidentId",
+            "in": "path",
+            "required": true,
+            "description": "Incident UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "summary"
+                ],
+                "properties": {
+                  "summary": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "summary": "Patient stabilized post-angioplasty, discharged to ICU step-down."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/insurance/pre-approve": {
+      "post": {
+        "tags": [
+          "Insurance"
+        ],
+        "summary": "Submit cashless emergency pre-authorization",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patientName",
+                  "condition",
+                  "estimatedCost"
+                ],
+                "properties": {
+                  "patientName": {
+                    "type": "string"
+                  },
+                  "condition": {
+                    "type": "string"
+                  },
+                  "estimatedCost": {
+                    "type": "number"
+                  },
+                  "hospitalId": {
+                    "type": "string"
+                  },
+                  "abdmAbhaId": {
+                    "type": "string"
+                  },
+                  "icd10Code": {
+                    "type": "string"
+                  },
+                  "policyNumber": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "patientName": "Aarav Deshmukh",
+                "condition": "STEMI",
+                "estimatedCost": 85000,
+                "hospitalId": "11111111-1111-4111-8111-111111111111",
+                "icd10Code": "I21.9",
+                "policyNumber": "PMJAY-987654"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/insurance/claims": {
+      "get": {
+        "tags": [
+          "Insurance"
+        ],
+        "summary": "List insurance pre-authorization claims",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mfa/setup": {
+      "post": {
+        "tags": [
+          "MFA"
+        ],
+        "summary": "Generate TOTP secret and QR URI for authenticator enrollment",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mfa/enable": {
+      "post": {
+        "tags": [
+          "MFA"
+        ],
+        "summary": "Verify TOTP token and enable 2FA",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "tempSecret"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "tempSecret": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "code": "654321",
+                "tempSecret": "JBSWY3DPEHPK3PXP"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mfa/disable": {
+      "post": {
+        "tags": [
+          "MFA"
+        ],
+        "summary": "Verify password/TOTP and disable 2FA",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "password": "StrongPassword123!",
+                "code": "654321"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mfa/backup-codes": {
+      "get": {
+        "tags": [
+          "MFA"
+        ],
+        "summary": "Retrieve recovery backup codes for enrolled account",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/create-order": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Create Razorpay ambulance dispatch payment order (503 UNAVAILABLE in strict mode when unconfigured)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Razorpay credentials not configured in pilot/production strict mode"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "ambulanceId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "amount": 1500,
+                "currency": "INR",
+                "ambulanceId": "22222222-2222-4222-8222-222222222222"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/verify": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Verify Razorpay HMAC payment signature",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Razorpay credentials not configured in pilot/production strict mode"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "razorpay_order_id",
+                  "razorpay_payment_id",
+                  "razorpay_signature"
+                ],
+                "properties": {
+                  "razorpay_order_id": {
+                    "type": "string"
+                  },
+                  "razorpay_payment_id": {
+                    "type": "string"
+                  },
+                  "razorpay_signature": {
+                    "type": "string"
+                  },
+                  "ambulanceId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "razorpay_order_id": "order_PQ12345",
+                "razorpay_payment_id": "pay_RS67890",
+                "razorpay_signature": "hmac_hex_signature",
+                "ambulanceId": "22222222-2222-4222-8222-222222222222"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/prescriptions": {
+      "post": {
+        "tags": [
+          "Prescriptions"
+        ],
+        "summary": "Issue digital emergency prescription (doctor / hospital_admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incidentId",
+                  "medications",
+                  "diagnosis"
+                ],
+                "properties": {
+                  "incidentId": {
+                    "type": "string"
+                  },
+                  "patientId": {
+                    "type": "string"
+                  },
+                  "medications": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "diagnosis": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "followUpDate": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "incidentId": "inc-108",
+                "patientId": "pat-101",
+                "diagnosis": "Acute Coronary Syndrome",
+                "medications": [
+                  {
+                    "name": "Aspirin",
+                    "dosage": "325mg",
+                    "route": "PO"
+                  }
+                ],
+                "notes": "Stat loading dose en route"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/prescriptions/{incidentId}": {
+      "get": {
+        "tags": [
+          "Prescriptions"
+        ],
+        "summary": "List prescriptions for emergency incident",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "incidentId",
+            "in": "path",
+            "required": true,
+            "description": "Incident UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/prescriptions/patient/{patientId}": {
+      "get": {
+        "tags": [
+          "Prescriptions"
+        ],
+        "summary": "List prescriptions for patient",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "patientId",
+            "in": "path",
+            "required": true,
+            "description": "Patient UUID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "11111111-1111-4111-8111-111111111111"
+          }
+        ]
+      }
+    },
+    "/api/passport/generate": {
+      "post": {
+        "tags": [
+          "Emergency Passport"
+        ],
+        "summary": "Generate signed offline-verifiable Emergency Medical QR Passport",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patientId"
+                ],
+                "properties": {
+                  "patientId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "patientId": "pat-101"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/batch": {
+      "post": {
+        "tags": [
+          "Offline Sync"
+        ],
+        "summary": "Flush buffered offline GPS & vitals queues",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incidentId"
+                ],
+                "properties": {
+                  "incidentId": {
+                    "type": "string"
+                  },
+                  "gpsQueue": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "vitalsQueue": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "incidentId": "inc-108",
+                "gpsQueue": [
+                  {
+                    "lat": 18.521,
+                    "lng": 73.856,
+                    "timestamp": 1796569200000
+                  }
+                ],
+                "vitalsQueue": [
+                  {
+                    "heartRate": 92,
+                    "spo2": 96,
+                    "timestamp": 1796569200000
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tele/request-consult": {
+      "post": {
+        "tags": [
+          "Telemedicine"
+        ],
+        "summary": "Request live specialist tele-consult during ambulance transit",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incidentId",
+                  "speciality"
+                ],
+                "properties": {
+                  "incidentId": {
+                    "type": "string"
+                  },
+                  "speciality": {
+                    "type": "string"
+                  },
+                  "urgency": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "incidentId": "inc-108",
+                "speciality": "Cardiology",
+                "urgency": "STAT",
+                "notes": "ST elevation in leads II, III, aVF"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tele/accept-consult/{requestId}": {
+      "post": {
+        "tags": [
+          "Telemedicine"
+        ],
+        "summary": "Doctor accepts consult and creates Daily.co video room",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DAILY_API_KEY unconfigured in strict mode"
+          }
+        },
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "Consult Request ID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "CONS-101"
+          }
+        ]
+      }
+    },
+    "/api/tele/specialists": {
+      "get": {
+        "tags": [
+          "Telemedicine"
+        ],
+        "summary": "List on-duty telemedicine specialists",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/copilot": {
+      "post": {
+        "tags": [
+          "AI Copilot"
+        ],
+        "summary": "Differential triage assessment from symptoms",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "symptoms"
+                ],
+                "properties": {
+                  "symptoms": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "symptoms": "Crushing substernal chest pain radiating to left arm, diaphoresis"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/soap": {
+      "post": {
+        "tags": [
+          "AI Copilot"
+        ],
+        "summary": "Generate structured S.O.A.P clinical note",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "notes"
+                ],
+                "properties": {
+                  "notes": {
+                    "type": "string"
+                  },
+                  "vitalsHistory": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "notes": "62yo male with chest pain, O2 4L NC started",
+                "vitalsHistory": [
+                  {
+                    "heartRate": 108,
+                    "spo2": 93,
+                    "systolic": 96
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/protocol": {
+      "post": {
+        "tags": [
+          "AI Copilot"
+        ],
+        "summary": "Fetch emergency protocol & weight-adjusted pharmacology guidance",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "condition"
+                ],
+                "properties": {
+                  "condition": {
+                    "type": "string"
+                  },
+                  "weight": {
+                    "type": "number"
+                  },
+                  "allergies": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "condition": "Anaphylaxis",
+                "weight": 72,
+                "allergies": "Penicillin"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/sbar": {
+      "post": {
+        "tags": [
+          "AI Copilot"
+        ],
+        "summary": "Generate concise SBAR ambulance-to-ER handover brief",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "notes": {
+                    "type": "string"
+                  },
+                  "vitalsHistory": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "patientData": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "notes": "Trauma alert ETA 6 mins",
+                "vitalsHistory": [
+                  {
+                    "heartRate": 118,
+                    "spo2": 91
+                  }
+                ],
+                "patientData": {
+                  "age": 44,
+                  "condition": "RTA Polytrauma"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/predict-deterioration": {
+      "post": {
+        "tags": [
+          "AI Copilot"
+        ],
+        "summary": "Run TensorFlow/heuristic vital deterioration risk scoring",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "vitalsHistory"
+                ],
+                "properties": {
+                  "vitalsHistory": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "vitalsHistory": [
+                  {
+                    "heartRate": 88,
+                    "spo2": 97,
+                    "systolic": 118
+                  },
+                  {
+                    "heartRate": 124,
+                    "spo2": 89,
+                    "systolic": 88
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/pending-verifications": {
+      "get": {
+        "tags": [
+          "Admin Verification"
+        ],
+        "summary": "List pending ambulance and hospital registrations",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/approve-unit": {
+      "post": {
+        "tags": [
+          "Admin Verification"
+        ],
+        "summary": "Approve pending ambulance or hospital unit",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "unitId",
+                  "unitType"
+                ],
+                "properties": {
+                  "unitId": {
+                    "type": "string"
+                  },
+                  "unitType": {
+                    "type": "string",
+                    "enum": [
+                      "ambulance",
+                      "hospital"
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "unitId": "22222222-2222-4222-8222-222222222222",
+                "unitType": "ambulance"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/reject-unit": {
+      "post": {
+        "tags": [
+          "Admin Verification"
+        ],
+        "summary": "Reject pending ambulance or hospital unit",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "unitId",
+                  "unitType",
+                  "reason"
+                ],
+                "properties": {
+                  "unitId": {
+                    "type": "string"
+                  },
+                  "unitType": {
+                    "type": "string",
+                    "enum": [
+                      "ambulance",
+                      "hospital"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "unitId": "22222222-2222-4222-8222-222222222222",
+                "unitType": "ambulance",
+                "reason": "Expired EMS vehicle license"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/verify-address": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "Verify patient ABHA address",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ABDM gateway unconfigured in strict mode"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "abhaAddress"
+                ],
+                "properties": {
+                  "abhaAddress": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "abhaAddress": "aarav@sbx"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/aadhaar-otp": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "Initiate Aadhaar OTP verification via ABDM",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "aadhaar"
+                ],
+                "properties": {
+                  "aadhaar": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "aadhaar": "999900001111"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/consent": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "Create ABDM HIU consent request",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "abhaAddress"
+                ],
+                "properties": {
+                  "abhaAddress": {
+                    "type": "string"
+                  },
+                  "purpose": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "abhaAddress": "aarav@sbx",
+                "purpose": "CAREMGT"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/records/{consentId}": {
+      "get": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "Fetch encrypted FHIR records for granted consent artifact",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "consentId",
+            "in": "path",
+            "required": true,
+            "description": "ABDM consent artifact ID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "consent-123"
+          }
+        ]
+      }
+    },
+    "/api/abdm/auth": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "Initiate ABDM auth OTP for ABHA address",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "abhaAddress"
+                ],
+                "properties": {
+                  "abhaAddress": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "abhaAddress": "aarav@sbx"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/verify": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "Verify ABDM OTP and link health profile",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "transactionId",
+                  "otp",
+                  "abhaAddress"
+                ],
+                "properties": {
+                  "transactionId": {
+                    "type": "string"
+                  },
+                  "otp": {
+                    "type": "string"
+                  },
+                  "abhaAddress": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "transactionId": "txn-101",
+                "otp": "123456",
+                "abhaAddress": "aarav@sbx"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/v0.5/consents/hip/notify": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "ABDM HIP consent notification callback",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "notification": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "notification": {
+                  "consentId": "consent-123",
+                  "status": "GRANTED"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/v0.5/health-information/hip/request": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "ABDM HIP health information transfer callback",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "transactionId": {
+                    "type": "string"
+                  },
+                  "hiRequest": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "transactionId": "txn-101",
+                "hiRequest": {
+                  "consent": {
+                    "id": "consent-123"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/v0.5/links/link/init": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "ABDM care context link init callback",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "transactionId": {
+                    "type": "string"
+                  },
+                  "patient": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "transactionId": "txn-101",
+                "patient": {
+                  "referenceNumber": "pat-101"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/abdm/v0.5/links/link/confirm": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "ABDM care context link confirm callback",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "transactionId": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "transactionId": "txn-101",
+                "token": "123456"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/video/create-room": {
+      "post": {
+        "tags": [
+          "Video Call"
+        ],
+        "summary": "Create encrypted Daily.co clinical video room for incident (503 UNAVAILABLE in strict mode when DAILY_API_KEY is unset)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "DAILY_API_KEY unconfigured in strict mode"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reqId"
+                ],
+                "properties": {
+                  "reqId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "reqId": "inc-108"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hie/initiate": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "Initiate HIE patient discovery OTP",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nationalId"
+                ],
+                "properties": {
+                  "nationalId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "nationalId": "12-3456-7890-1234"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hie/verify": {
+      "post": {
+        "tags": [
+          "ABDM"
+        ],
+        "summary": "Verify HIE OTP and fetch patient record",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "transactionId",
+                  "otp",
+                  "nationalId"
+                ],
+                "properties": {
+                  "transactionId": {
+                    "type": "string"
+                  },
+                  "otp": {
+                    "type": "string"
+                  },
+                  "nationalId": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "transactionId": "TXN-1",
+                "otp": "123456",
+                "nationalId": "12-3456-7890-1234"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/patient/lookup/{nationalId}": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Lookup patient record by national/ABHA ID",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "nationalId",
+            "in": "path",
+            "required": true,
+            "description": "ABHA / National ID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "12-3456-7890-1234"
+          }
+        ]
+      }
+    },
+    "/api/fhir/{reqId}": {
+      "get": {
+        "tags": [
+          "HIS"
+        ],
+        "summary": "Export HL7 FHIR R4 Bundle for active/archived emergency incident",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "reqId",
+            "in": "path",
+            "required": true,
+            "description": "Incident ID",
+            "schema": {
+              "type": "string"
+            },
+            "example": "inc-108"
+          }
+        ]
+      }
+    }
+  },
+  "tags": []
+}
