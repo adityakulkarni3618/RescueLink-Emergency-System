@@ -551,7 +551,7 @@ function SmartMapController({ ambulanceLoc, userLoc, manualCenter }) {
       ]);
       const boundsStr = bounds.toBBoxString();
       if (boundsStr !== lastBoundsRef.current) {
-        map.fitBounds(bounds, { padding: [50, 50], animate: true });
+        map.fitBounds(bounds, { padding: [50, 50], animate: false });
         lastBoundsRef.current = boundsStr;
       }
     } else if (hasAmb) {

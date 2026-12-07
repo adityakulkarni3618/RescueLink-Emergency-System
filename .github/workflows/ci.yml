@@ -29,7 +29,7 @@ jobs:
       - name: Install backend dependencies
         if: steps.cache-backend-deps.outputs.cache-hit != 'true'
         working-directory: ./backend
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Run Jest suite with coverage
         working-directory: ./backend
@@ -63,7 +63,7 @@ jobs:
       - name: Install frontend dependencies
         if: steps.cache-frontend-deps.outputs.cache-hit != 'true'
         working-directory: ./frontend
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Build production React bundle
         working-directory: ./frontend
@@ -93,7 +93,7 @@ jobs:
       - name: Install backend dependencies
         if: steps.cache-backend-deps.outputs.cache-hit != 'true'
         working-directory: ./backend
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Cache frontend node_modules
         id: cache-frontend-deps
@@ -105,7 +105,7 @@ jobs:
       - name: Install frontend dependencies
         if: steps.cache-frontend-deps.outputs.cache-hit != 'true'
         working-directory: ./frontend
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Cache e2e node_modules
         id: cache-e2e-deps
@@ -117,7 +117,7 @@ jobs:
       - name: Install e2e dependencies
         if: steps.cache-e2e-deps.outputs.cache-hit != 'true'
         working-directory: ./e2e
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Cache Playwright browsers
         id: cache-pw-browsers
