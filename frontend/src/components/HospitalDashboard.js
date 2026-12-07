@@ -2795,7 +2795,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
       socket.off('green-corridor-status');
       socket.off('initial-hospital-facility-check');
     };
-  }, [socket, activeMissionId, authHospital, activeHospitalId, updateMissionData, incomingRequest, isAuthenticated]);
+  }, [socket, connected, activeMissionId, authHospital, activeHospitalId, updateMissionData, incomingRequest, isAuthenticated]);
 
   // --- REGISTRATION SYNC: Re-register whenever GPS or Identity changes ---
   useEffect(() => {

@@ -19,8 +19,13 @@ class WhatsAppService {
     }
   }
 
+  isMockMode() {
+    const sid = (process.env.TWILIO_ACCOUNT_SID !== undefined ? process.env.TWILIO_ACCOUNT_SID : this.accountSid || '').trim();
+    return !sid || sid === 'mock_account_sid' || !sid.startsWith('AC');
+  }
+
   async sendSMS(to, message) {
-    const { APP_MODE } = require('./config');
+    const { isStrictMode } = require('./config');
     try {
       const smppService = require('./smppService');
       const response = await smppService.sendSMS(to, message);
@@ -32,9 +37,8 @@ class WhatsAppService {
       console.warn(`[SMS-SMPP WARNING] SMPP dispatcher failed: ${smppErr.message}. Falling back to default SMS client.`);
     }
 
-    if (this.isMock) {
-      const currentMode = (process.env.APP_MODE || APP_MODE || '').toLowerCase();
-      if (currentMode === 'pilot' || currentMode === 'production') {
+    if (this.isMockMode()) {
+      if (isStrictMode()) {
         return { success: false, status: 'UNAVAILABLE', reason: 'Twilio SMS credentials unconfigured' };
       }
       console.log(`[SMS MOCK] To: ${to} | Message: ${message}`);
@@ -58,10 +62,9 @@ class WhatsAppService {
   }
 
   async sendMessage(to, message) {
-    const { APP_MODE } = require('./config');
-    if (this.isMock) {
-      const currentMode = (process.env.APP_MODE || APP_MODE || '').toLowerCase();
-      if (currentMode === 'pilot' || currentMode === 'production') {
+    const { isStrictMode } = require('./config');
+    if (this.isMockMode()) {
+      if (isStrictMode()) {
         return { success: false, status: 'UNAVAILABLE', reason: 'Twilio WhatsApp credentials unconfigured' };
       }
       console.log(`[WHATSAPP MOCK] To: ${to} | Message: ${message}`);

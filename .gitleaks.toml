@@ -1,0 +1,14 @@
+title = "RescueLink Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore vendored gitleaks docs, legacy digest snapshot pending deletion approval, generated coverage, and CI/test artifacts"
+paths = [
+  '''^gitleaks_tool/''',
+  '''^digest\.txt$''',
+  '''^backend/coverage/''',
+  '''^e2e/test-results/''',
+  '''^e2e/playwright-report/'''
+]

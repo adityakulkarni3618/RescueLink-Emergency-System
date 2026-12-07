@@ -1,16 +1,23 @@
 const { Sequelize } = require('sequelize');
 const { execSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 
 // Authoritative Database Connection: Uses process.env.DATABASE_URL or SQLite for local tests
 let useSqlite = process.env.NODE_ENV === 'test';
 const databaseUrl = process.env.DATABASE_URL;
 const dbHost = process.env.DB_HOST || 'localhost';
 const dbPort = process.env.DB_PORT || 5432;
+const sqliteStoragePath = path.resolve(__dirname, '../data/rescuelink.sqlite');
+
+if (useSqlite) {
+  fs.mkdirSync(path.dirname(sqliteStoragePath), { recursive: true });
+}
 
 const sequelize = useSqlite
   ? new Sequelize({
       dialect: 'sqlite',
-      storage: require('path').resolve(__dirname, '../data/rescuelink.sqlite'),
+      storage: sqliteStoragePath,
       logging: process.env.NODE_ENV === 'development' ? (msg) => console.log(`[DB LOG] ${msg}`) : false,
       pool: {
         max: 5,
@@ -192,11 +199,16 @@ async function syncDatabase() {
       console.log('[DB] Connected to PostgreSQL');
     }
 
-    // 1. Run SQL DDL Migrations first to ensure ENUMs and table schemas are aligned
+    // 1. In SQLite test environments, materialize base tables first on fresh runners
+    if (useSqlite) {
+      await sequelize.sync();
+    }
+
+    // 2. Run SQL DDL Migrations to ensure ENUMs and table schemas are aligned
     const runMigrations = require('../scripts/run-migrations');
     await runMigrations();
 
-    // 2. Ensure model structures sync safely across environments
+    // 3. Ensure model structures sync safely across environments
     await sequelize.sync();
     if (!useSqlite) {
       await EmergencyCorridor.sync({ alter: true });
