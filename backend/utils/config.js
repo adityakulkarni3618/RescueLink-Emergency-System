@@ -46,12 +46,23 @@ function validateAppSecurity(mode = appMode) {
 // Run initial validation on require
 validateAppSecurity();
 
+function getAppMode() {
+  return (process.env.APP_MODE || appMode || 'development').toLowerCase();
+}
+
+function isStrictMode() {
+  const m = getAppMode();
+  return m === 'pilot' || m === 'production';
+}
+
 function isDemoAllowed() {
-  return appMode === 'demo' || appMode === 'development';
+  return !isStrictMode() && (getAppMode() === 'demo' || getAppMode() === 'development');
 }
 
 module.exports = {
   APP_MODE: appMode,
+  getAppMode,
+  isStrictMode,
   isDemoAllowed,
   validateAppSecurity,
   JWT_SECRET: jwtSecret || 'dev-only-insecure-secret-do-not-use-in-prod_32_chars',

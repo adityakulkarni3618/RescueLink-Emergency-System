@@ -1,5 +1,7 @@
 # RescueLink: Real-Time Emergency Care Coordination Platform
 
+[![RescueLink CI Pipeline](https://github.com/adityakulkarni3618/RescueLink-Emergency-System/actions/workflows/ci.yml/badge.svg)](https://github.com/adityakulkarni3618/RescueLink-Emergency-System/actions/workflows/ci.yml)
+
 RescueLink is an enterprise-grade emergency care platform designed to coordinate real-time patient telemetry, GPS ambulance dispatch, ABDM/FHIR clinical interoperability, and hospital resource allocation.
 
 ---
@@ -10,24 +12,24 @@ Below is the production architecture illustrating the flow from the ambulance ed
 
 ```mermaid
 graph TD
-    subgraph Ambulance Edge (PWA Client)
+    subgraph AmbulanceEdge["Ambulance Edge (PWA Client)"]
         A[Vitals IoT Bridge / Serial] -->|HL7 ORU| B(Ambulance Streamer App)
         B -->|Socket.io Telemetry| C[Nginx Proxy]
         B -.->|Offline Mode Caching| B
     end
 
-    subgraph API Gateway / Server Node
+    subgraph ApiGateway["API Gateway / Server Node"]
         C -->|Port 443 / TLS| D[Express Application Server]
         D -->|Rate Limiter & Helmet| E{Authentication / MFA / Guest SOS}
         E -->|Doctor / Admin / Paramedic Role| F[maskSensitiveData Middleware]
     end
 
-    subgraph Persistence Layer
+    subgraph PersistenceLayer["Persistence Layer"]
         F -->|AES-256-GCM Cryptography| G[(PostgreSQL System of Record)]
         G -->|Append-Only Logs| H[(Immutable Audit Logs)]
     end
 
-    subgraph External National Gateways
+    subgraph ExternalNationalGateways["External National Gateways"]
         D -->|Green Corridor| I[Google Maps Directions API]
         D -->|Health Records Link| J[ABDM Gateway Callbacks]
     end
@@ -126,7 +128,38 @@ npm test
 
 ### Frontend Verification & Build
 ```bash
-cd backend/../frontend
+cd frontend
 npm install
 npm run build
 ```
+
+---
+
+## 7. Real vs Simulated Capabilities
+
+RescueLink enforces explicit data-provenance badges (`LIVE`, `SIMULATED`, `ESTIMATED`, `STALE`, `UNAVAILABLE`) so operators never mistake simulated demos for live hardware or telecom feeds. See [REAL_INTEGRATIONS.md](REAL_INTEGRATIONS.md) and [PILOT_READINESS.md](PILOT_READINESS.md) for full adapter specifications.
+
+| Subsystem | Mode / Status | Provenance Tag | Production Requirement |
+|---|---|---|---|
+| **PostgreSQL Persistence & Migrations** | **Real** (Sequelize + SQLite fallback) | `LIVE` | Production `DATABASE_URL` |
+| **Auth, TOTP MFA, AES-256-GCM & AuditLog** | **Real** | `LIVE` | Production `JWT_SECRET`, `ENCRYPTION_KEY` |
+| **Dispatch, State Machine & Bed Locking** | **Real** (Atomic DB row locks + Socket.IO) | `LIVE` | Verified DB hospitals & ambulances |
+| **Mobile / Browser GPS Telemetry** | **Real** (`HTML5 Geolocation` / `expo-location`) | `DEVICE` (`LIVE` / `STALE` / `UNAVAILABLE`) | Explicit device location permission |
+| **Emergency Routing & ETA** | **Real / Fallback** (Mapbox / OSRM / Haversine) | `LIVE` / `ESTIMATED` | Mapbox token or OSRM endpoint |
+| **Green Corridor Signal Preemption** | **Simulated** (`TrafficControllerAdapter`) | `SIMULATED` | Municipal NTCIP / SCATS / SCOOT gateway |
+| **Patient Vitals Monitoring** | **Simulated / Bridge-Ready** (HL7 ORU parser) | `SIMULATED` / `DEVICE` | Physical serial/BLE monitor bridge |
+| **ABDM, SMS/WhatsApp, Video, Payments** | **Sandbox / Credential-Gated** | `ABDM_SANDBOX` / `SIMULATED` / `UNAVAILABLE` | Production API keys (`APP_MODE=pilot\|production`) |
+
+---
+
+## 8. Screenshots
+
+> Placeholders are prepared under [`docs/screenshots/`](docs/screenshots/README.md) — add captured PNGs to populate the previews below.
+
+| View | Expected Asset | Description |
+|---|---|---|
+| **Control Room War Room** | `docs/screenshots/war-room.png` | Live map, incident queue, corridor readiness & alternate route panel |
+| **Ambulance Paramedic Streamer** | `docs/screenshots/ambulance-streamer.png` | Real-time vitals stream, NEWS2 score, SBAR handover & GPS telemetry |
+| **Hospital ER Dashboard** | `docs/screenshots/hospital-dashboard.png` | Incoming patient alert, atomic bed reservation & trauma prep controls |
+| **Patient Guest SOS & QR Passport** | `docs/screenshots/patient-sos.png` | One-tap SOS dispatch, ABHA/medical profile & offline QR health passport |
+| **RescueLinkMobile Companion** | `docs/screenshots/mobile-app.png` | React Native paramedic/driver/patient tracking views |
