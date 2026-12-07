@@ -66,6 +66,7 @@ async function runMigrations() {
         sql = sql
           .replace(/ADD COLUMN IF NOT EXISTS/gi, 'ADD COLUMN')
           .replace(/TIMESTAMP WITH TIME ZONE/gi, 'DATETIME')
+          .replace(/DEFAULT\s+NOW\(\)/gi, 'DEFAULT CURRENT_TIMESTAMP')
           .replace(/DOUBLE PRECISION/gi, 'REAL')
           .replace(/JSONB/gi, 'TEXT')
           .replace(/SERIAL PRIMARY KEY/gi, 'INTEGER PRIMARY KEY AUTOINCREMENT')
