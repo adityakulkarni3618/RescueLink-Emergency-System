@@ -1,4 +1,4 @@
-export const MAPBOX_TOKEN = process.env.REACT_APP_MAPBOX_TOKEN || 'pk.eyJ1IjoiYWxleGFuZGVyLWNvZGVyIiwiYSI6ImNsdzd4djh6YjB5dTkya3FlcWhtYjBjdW4ifQ.p5vWp1869O7m8zK4KkhiGTw';
+export const MAPBOX_TOKEN = process.env.REACT_APP_MAPBOX_TOKEN || '';
 
 export const MAP_STYLE = {
   version: 8,

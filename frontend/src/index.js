@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import './base.css';
 import App from './App';
 import { API_BASE_URL } from './config/api';
 
@@ -20,4 +21,14 @@ window.fetch = (input, options) => {
 };
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(<React.StrictMode><App /></React.StrictMode>);
+root.render(<React.StrictMode><App /></React.StrictMode>);
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/service-worker.js').then((registration) => {
+      console.log('[PWA] Service Worker registered with scope: ', registration.scope);
+    }).catch((err) => {
+      console.log('[PWA] Service Worker registration failed: ', err);
+    });
+  });
+}

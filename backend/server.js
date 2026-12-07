@@ -130,8 +130,16 @@ app.get('/api/provider-status', (req, res) => {
     },
     abdmProvider: {
       type: 'ABDMService',
-      status: (process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_ID !== 'SBX_000000') ? 'LIVE' : 'SANDBOX',
+      status: (process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_ID !== 'SBX_000000') ? 'LIVE' : (['pilot', 'production'].includes((process.env.APP_MODE || APP_MODE || '').toLowerCase()) ? 'UNAVAILABLE' : 'SANDBOX'),
       gateway: (process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_ID !== 'SBX_000000') ? 'ABDM Production Gateway' : 'ABDM Dev Sandbox'
+    },
+    razorpayProvider: {
+      type: 'Razorpay',
+      status: (process.env.RAZORPAY_KEY_ID && !process.env.RAZORPAY_KEY_ID.startsWith('rzp_test_mock') && !process.env.RAZORPAY_KEY_ID.includes('your_')) ? 'LIVE' : (['pilot', 'production'].includes((process.env.APP_MODE || APP_MODE || '').toLowerCase()) ? 'UNAVAILABLE' : 'SIMULATED')
+    },
+    dailyProvider: {
+      type: 'Daily.co WebRTC',
+      status: ((process.env.DAILY_CO_API_KEY || process.env.DAILY_API_KEY) && !['mock-daily-key-108', 'mock_daily_api_key', 'your_daily_co_key'].includes(process.env.DAILY_CO_API_KEY || process.env.DAILY_API_KEY)) ? 'LIVE' : (['pilot', 'production'].includes((process.env.APP_MODE || APP_MODE || '').toLowerCase()) ? 'UNAVAILABLE' : 'SIMULATED')
     }
   };
 
@@ -435,6 +443,20 @@ function calcDist(pos1, pos2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function checkRouteCollision(routePath) {
+  if (!Array.isArray(routePath) || routePath.length === 0) return false;
+  const zones = Object.values(activeIncidentZones || {});
+  if (zones.length === 0) return false;
+  return zones.some(z => {
+    const zPos = z?.location || (z?.lat !== undefined ? { lat: z.lat, lng: z.lng } : null);
+    if (!zPos) return false;
+    return routePath.some(pt => {
+      const p = Array.isArray(pt) ? { lat: pt[0], lng: pt[1] } : pt;
+      return calcDist(p, zPos) <= 0.5;
+    });
+  });
+}
+
 function broadcastTrafficIncidents() {
   io.to('warroom').emit('traffic-incidents-update', activeIncidentZones);
   Object.values(activeRequests).forEach(req => {
@@ -629,6 +651,7 @@ app.use('/api/prescriptions', require('./routes/prescriptions'));
 app.use('/api/passport', require('./routes/qrPassport'));
 app.use('/api/sync', require('./routes/sync'));
 app.use('/api/tele', require('./routes/telemedicine'));
+app.use('/api/video', require('./routes/videoCall'));
 app.use('/api/ai', require('./routes/aiCopilot'));
 app.use('/api/admin', require('./routes/verification'));
 app.use('/api/abdm', require('./routes/abdm'));
@@ -2027,13 +2050,14 @@ io.on('connection', (socket) => {
   });
 
   socket.on('register-admin', (data) => {
-    const { id, token } = data;
+    const { id } = data || {};
+    const token = data?.token !== undefined ? data.token : socket.handshake?.auth?.token;
     if (!token) {
       return socket.emit('error-alert', { message: 'UNAUTHORIZED: Missing JWT token for registration.' });
     }
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
-      if (decoded.role !== 'admin') {
+      if (!['admin', 'city_admin'].includes(decoded.role)) {
         return socket.emit('error-alert', { message: 'UNAUTHORIZED: Administrative privileges required.' });
       }
     } catch (err) {
@@ -2318,7 +2342,8 @@ io.on('connection', (socket) => {
 
   // ── Multi-Entity Registration & Routing ────────────────────────────────────
   socket.on('register-ambulance', async (data) => {
-    const { unitId, token } = data;
+    const { unitId } = data || {};
+    const token = data?.token !== undefined ? data.token : socket.handshake?.auth?.token;
 
     if (!token) {
       return socket.emit('error-alert', { message: 'UNAUTHORIZED: Missing JWT token for registration.' });
@@ -2326,7 +2351,7 @@ io.on('connection', (socket) => {
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
       const isAuthorized = (decoded.role === 'ambulance' || decoded.role === 'paramedic') &&
-        (decoded.id === unitId || decoded.email?.toLowerCase() === unitId.toLowerCase());
+        !!unitId && (decoded.id === unitId || decoded.email?.toLowerCase() === String(unitId).toLowerCase());
       if (!isAuthorized) {
         return socket.emit('error-alert', { message: 'UNAUTHORIZED: Identity mismatch.' });
       }
@@ -2360,13 +2385,20 @@ io.on('connection', (socket) => {
     const lat = data.location?.lat || (account && account.lat) || 18.5204;
     const lng = data.location?.lng || (account && account.lng) || 73.8567;
 
-    const registryData = account ? {
-      name: account.name || data.name,
-      contactInfo: account.mobile || data.contactInfo,
-      driverName: account.driverName || data.driverName,
-      vehicleNo: account.vehicleNo || (ambulanceRecord && ambulanceRecord.vehicleNo) || data.vehicleNo,
-      type: account.unitType || (ambulanceRecord && ambulanceRecord.type) || data.type
-    } : {};
+    const registryData = {
+      id: (account && account.id) || (ambulanceRecord && ambulanceRecord.id) || data.id,
+      unitId: (account && account.vehicleNo) || (ambulanceRecord && ambulanceRecord.vehicleNo) || unitId,
+      name: (account && account.name) || (ambulanceRecord && ambulanceRecord.driverName) || data.name,
+      contactInfo: (account && account.mobile) || (ambulanceRecord && ambulanceRecord.contactInfo) || data.contactInfo,
+      driverName: (account && account.driverName) || (ambulanceRecord && ambulanceRecord.driverName) || data.driverName,
+      vehicleNo: (account && account.vehicleNo) || (ambulanceRecord && ambulanceRecord.vehicleNo) || data.vehicleNo || unitId,
+      type: (account && account.unitType) || (ambulanceRecord && ambulanceRecord.type) || data.type || 'ALS'
+    };
+
+    if (ambulanceRecord && ambulanceRecord.id) {
+      delete ambulances[`registry_amb_${ambulanceRecord.id}`];
+    }
+    delete ambulances[`registry_amb_${unitId}`];
 
     ambulances[socket.id] = { ...data, ...registryData, location: { lat, lng }, socketId: socket.id, available: true };
 
@@ -2434,7 +2466,7 @@ io.on('connection', (socket) => {
     }
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
-      console.log(`[SOCKET_LOG] decoded token payload: ${JSON.stringify(decoded)}`);
+      console.log(`[SOCKET_LOG] decoded token id=${decoded.id} role=${decoded.role}`);
       const isAuthorized =
         (decoded.role === 'hospital' && decoded.id === id) ||
         ((decoded.role === 'hospital' || decoded.role === 'doctor' || decoded.role === 'hospital_admin') && decoded.hospital_id === id);
@@ -2508,7 +2540,23 @@ io.on('connection', (socket) => {
   });
 
   socket.on('register-user', (data) => {
-    const { userId, location } = data;
+    const { userId, location } = data || {};
+    const token = data?.token !== undefined ? data.token : socket.handshake?.auth?.token;
+    if (!token) {
+      return socket.emit('error-alert', { message: 'UNAUTHORIZED: Missing JWT token for registration.' });
+    }
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET);
+      const allowedUserRoles = ['patient', 'user', 'family', 'admin', 'city_admin'];
+      const isAuthorized = allowedUserRoles.includes(decoded.role) &&
+        (decoded.id === userId || ['admin', 'city_admin'].includes(decoded.role));
+      if (!isAuthorized) {
+        return socket.emit('error-alert', { message: 'UNAUTHORIZED: Identity mismatch.' });
+      }
+    } catch (err) {
+      return socket.emit('error-alert', { message: 'UNAUTHORIZED: Invalid or expired JWT token.' });
+    }
+
     users[userId] = socket.id;
     role = 'user';
     // spawnVirtualAmbulances(location); // disabled simulated fleet to show only registered database units
@@ -4013,6 +4061,7 @@ io.on('connection', (newSocket) => {
 // FIX H3: Boot sequence — wait for DB to be ready BEFORE accepting socket connections.
 // Previously, server.listen() could start accepting sockets before activeRequests was hydrated.
 async function startServer() {
+  const { APP_MODE } = require('./utils/config');
   try {
     // 1. Sync database (handles fallback to SQLite if Postgres is offline)
     await syncDatabase();
