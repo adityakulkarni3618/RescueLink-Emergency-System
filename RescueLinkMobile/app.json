@@ -7,19 +7,47 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rescuelink.mobile",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "RescueLink needs location access to dispatch ambulances to your emergency site and stream live ambulance telemetry.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "RescueLink requires background location access so paramedics continue streaming live ambulance GPS coordinates to trauma centers while navigating or with the screen locked.",
+        "NSLocationAlwaysUsageDescription": "RescueLink requires always-on location access for active paramedic emergency transport missions.",
+        "UIBackgroundModes": [
+          "location"
+        ]
+      }
     },
     "android": {
+      "package": "com.rescuelink.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow RescueLink to stream live ambulance coordinates in the background during active trauma missions.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ]
+    ]
   }
 }
