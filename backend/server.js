@@ -1,4 +1,7 @@
 require('dotenv').config();
+const { initSentry, captureException } = require('./utils/sentry');
+initSentry();
+
 const express = require('express'); // trigger-reload
 const path = require('path');
 const fs = require('fs');
@@ -8,6 +11,13 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const logger = require('./utils/logger');
+const {
+  register: metricsRegister,
+  getProviderStatusSnapshot,
+  refreshRuntimeGauges,
+  observeDispatchLatency,
+  metricsAuthMiddleware
+} = require('./utils/metrics');
 
 
 const compression = require('compression');
@@ -98,50 +108,7 @@ app.get('/health/ready', async (req, res) => {
 
 app.get('/api/provider-status', (req, res) => {
   const { APP_MODE } = require('./utils/config');
-  
-  const providers = {
-    gpsProvider: {
-      type: 'GPSProvider',
-      status: 'LIVE',
-      source: 'MobileBrowserGPSProvider',
-      detail: 'HTML5 Mobile Geolocation Streamer'
-    },
-    routingProvider: {
-      type: 'RoutingProvider',
-      status: process.env.MAPBOX_TOKEN ? 'LIVE' : 'ESTIMATED',
-      provider: process.env.MAPBOX_TOKEN ? 'Mapbox Traffic API' : 'OSRM / Haversine Engine',
-      source: process.env.MAPBOX_TOKEN ? 'LIVE' : 'ESTIMATED'
-    },
-    vitalsProvider: {
-      type: 'VitalsProvider',
-      status: process.env.SERIAL_PORT_PATH ? 'LIVE' : 'SIMULATED',
-      source: process.env.SERIAL_PORT_PATH ? 'DEVICE' : 'SIMULATED',
-      detail: process.env.SERIAL_PORT_PATH ? `Serial Port ${process.env.SERIAL_PORT_PATH}` : 'SimulatorVitalsProvider'
-    },
-    trafficControllerAdapter: {
-      type: 'TrafficControllerAdapter',
-      status: process.env.CONTROLLER_MODE || 'SIMULATED',
-      source: process.env.CONTROLLER_MODE === 'MUNICIPAL' ? 'MUNICIPAL_CONTROLLER' : 'SIMULATOR'
-    },
-    smsProvider: {
-      type: 'WhatsAppService / SMPP',
-      status: (process.env.SMPP_HOST || (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_ACCOUNT_SID.startsWith('AC'))) ? 'LIVE' : 'UNAVAILABLE',
-      reason: (process.env.SMPP_HOST || (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_ACCOUNT_SID.startsWith('AC'))) ? null : 'Unconfigured telecom credentials'
-    },
-    abdmProvider: {
-      type: 'ABDMService',
-      status: (process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_ID !== 'SBX_000000') ? 'LIVE' : (['pilot', 'production'].includes((process.env.APP_MODE || APP_MODE || '').toLowerCase()) ? 'UNAVAILABLE' : 'SANDBOX'),
-      gateway: (process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_ID !== 'SBX_000000') ? 'ABDM Production Gateway' : 'ABDM Dev Sandbox'
-    },
-    razorpayProvider: {
-      type: 'Razorpay',
-      status: (process.env.RAZORPAY_KEY_ID && !process.env.RAZORPAY_KEY_ID.startsWith('rzp_test_mock') && !process.env.RAZORPAY_KEY_ID.includes('your_')) ? 'LIVE' : (['pilot', 'production'].includes((process.env.APP_MODE || APP_MODE || '').toLowerCase()) ? 'UNAVAILABLE' : 'SIMULATED')
-    },
-    dailyProvider: {
-      type: 'Daily.co WebRTC',
-      status: ((process.env.DAILY_CO_API_KEY || process.env.DAILY_API_KEY) && !['mock-daily-key-108', 'mock_daily_api_key', 'your_daily_co_key'].includes(process.env.DAILY_CO_API_KEY || process.env.DAILY_API_KEY)) ? 'LIVE' : (['pilot', 'production'].includes((process.env.APP_MODE || APP_MODE || '').toLowerCase()) ? 'UNAVAILABLE' : 'SIMULATED')
-    }
-  };
+  const providers = getProviderStatusSnapshot();
 
   return res.json({
     appMode: APP_MODE,
@@ -795,12 +762,27 @@ app.get('/api/status', (req, res) => {
   });
 });
 
+app.get('/metrics', metricsAuthMiddleware, async (req, res) => {
+  try {
+    refreshRuntimeGauges({
+      activeSockets: io?.engine ? io.engine.clientsCount : 0,
+      activeRequests
+    });
+    res.set('Content-Type', metricsRegister.contentType);
+    return res.end(await metricsRegister.metrics());
+  } catch (err) {
+    captureException(err, { route: '/metrics' });
+    return res.status(500).json({ error: 'Failed to collect metrics' });
+  }
+});
+
 
 
 
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.error(`[ERROR] ${err.stack || err.message || err}`);
+  captureException(err, { method: req.method, path: req.originalUrl });
   const status = err.status || 500;
   const message = process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message;
   return res.status(status).json({ error: message });
@@ -870,15 +852,16 @@ if (process.env.NODE_ENV !== 'test') {
   }
 }
 
-// Socket connection rate limiting (max 5 connections per IP simultaneously)
+// Socket connection rate limiting (default 5 connections per IP simultaneously, overridable via SOCKET_MAX_CONN_PER_IP for benchmarks)
 const ipConnectionCounts = {};
+const maxSocketConnPerIp = parseInt(process.env.SOCKET_MAX_CONN_PER_IP, 10) || 5;
 
 io.use((socket, next) => {
   const ip = socket.handshake.address || socket.conn.remoteAddress;
   const currentCount = ipConnectionCounts[ip] || 0;
-  if (currentCount >= 5) {
+  if (currentCount >= maxSocketConnPerIp) {
     console.log(`[SOCKET RATE LIMIT] Connection refused from IP ${ip}: Max connections reached`);
-    return next(new Error('Connection limit exceeded. Maximum 5 socket connections per IP allowed.'));
+    return next(new Error(`Connection limit exceeded. Maximum ${maxSocketConnPerIp} socket connections per IP allowed.`));
   }
   ipConnectionCounts[ip] = currentCount + 1;
 
@@ -2847,6 +2830,9 @@ io.on('connection', (socket) => {
       req._ambulanceAcceptLock = true;
       req.status = 'ambulance_accepted';
       req.acceptedAt = Date.now();
+      if (req.createdAt) {
+        observeDispatchLatency((req.acceptedAt - req.createdAt) / 1000);
+      }
       req.ambulanceSocket = socket.id;
       req.unitId = ambulances[socket.id]?.unitId;
       req.userSocket = data.userSocket || req.userSocket;
@@ -4429,10 +4415,12 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 // Production Crash Guards: Catch unhandled errors without crashing Node process on Render free instances
 process.on('uncaughtException', (err) => {
   console.error('[SERVER CRASH GUARD] Uncaught Exception caught:', err.stack || err.message || err);
+  captureException(err, { source: 'uncaughtException' });
 });
 
 process.on('unhandledRejection', (reason, promise) => {
   console.error('[SERVER CRASH GUARD] Unhandled Rejection caught at:', promise, 'reason:', reason);
+  captureException(reason instanceof Error ? reason : new Error(String(reason)), { source: 'unhandledRejection' });
 });
 
 module.exports = { app, server, startServer, gracefulShutdown };

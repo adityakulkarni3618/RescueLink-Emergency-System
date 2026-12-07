@@ -1,0 +1,12 @@
+[LOAD TEST] Target: http://127.0.0.1:5056
+[LOAD TEST] Host: 13th Gen Intel(R) Core(TM) i5-13450HX (16 cores, 23.7 GB RAM, win32 x64, Node v24.13.0)
+
+[REST BENCHMARK RESULTS]
+- GET /health: 200 reqs @ c=20 -> p50=5.36ms p95=30.7ms p99=32.2ms (2095.18 req/s, errors=0)
+- GET /health/ready: 200 reqs @ c=20 -> p50=10.29ms p95=16.57ms p99=17.53ms (1807.58 req/s, errors=0)
+- GET /api/provider-status: 200 reqs @ c=20 -> p50=3.85ms p95=6.01ms p99=7.61ms (4646.32 req/s, errors=0)
+- POST /api/auth/guest-emergency: 100 reqs @ c=10 -> p50=72.09ms p95=79.96ms p99=87.55ms (135.82 req/s, errors=0)
+
+[SOCKET BENCHMARK] Connecting 50 authenticated Socket.IO clients for 8000ms...
+[SOCKET RESULTS] Connected=50/50, Errors=0, Drops=0, Frames=350, Handshake p50=90.24ms p95=92.89ms p99=94ms
+[LOAD TEST] Raw output saved to C:\Users\Aditya Kulkarni\Downloads\Health-care-system\docs\perf\loadtest-results.json
