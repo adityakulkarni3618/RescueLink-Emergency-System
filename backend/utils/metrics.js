@@ -37,6 +37,9 @@ const providerStatusGauge = new client.Gauge({
 });
 
 function getProviderStatusSnapshot() {
+  const { APP_MODE } = require('./config');
+  const strictMode = ['pilot', 'production'].includes((process.env.APP_MODE || APP_MODE || '').toLowerCase());
+  const dailyKey = process.env.DAILY_CO_API_KEY || process.env.DAILY_API_KEY;
   return {
     gpsProvider: {
       type: 'GPSProvider',
@@ -68,8 +71,16 @@ function getProviderStatusSnapshot() {
     },
     abdmProvider: {
       type: 'ABDMService',
-      status: (process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_ID !== 'SBX_000000') ? 'LIVE' : 'SANDBOX',
+      status: (process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_ID !== 'SBX_000000') ? 'LIVE' : (strictMode ? 'UNAVAILABLE' : 'SANDBOX'),
       gateway: (process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_ID !== 'SBX_000000') ? 'ABDM Production Gateway' : 'ABDM Dev Sandbox'
+    },
+    razorpayProvider: {
+      type: 'Razorpay',
+      status: (process.env.RAZORPAY_KEY_ID && !process.env.RAZORPAY_KEY_ID.startsWith('rzp_test_mock') && !process.env.RAZORPAY_KEY_ID.includes('your_')) ? 'LIVE' : (strictMode ? 'UNAVAILABLE' : 'SIMULATED')
+    },
+    dailyProvider: {
+      type: 'Daily.co WebRTC',
+      status: (dailyKey && !['mock-daily-key-108', 'mock_daily_api_key', 'your_daily_co_key'].includes(dailyKey)) ? 'LIVE' : (strictMode ? 'UNAVAILABLE' : 'SIMULATED')
     }
   };
 }

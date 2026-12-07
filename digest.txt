@@ -744,34 +744,7 @@ FILE: backend\data\consent_ledger_test.json
 ================================================
 FILE: backend\data\keys\private.pem
 ================================================
------BEGIN PRIVATE KEY-----
-MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQChGcupRKsU9W/R
-Emms6TTQboOBggC4OInMuYKuMW4URof/tYSgD9HfDKyXAK1XoFRtU4enjFkHJysQ
-4kkDIBfUzen3PQ4pGfvtSWOLk6TDWJwJBKUJTfTubJohgaeR/lwgm95k0cl8QDB9
-mVHbzgrcbujwEmOgo/2xfRLoZLd3WZSP4vB5NU4m13hEeYUvvwRePi53fyWytQ/L
-LKgGvS9H2xZmFHwqhI8K7fkySVPk0+CtJ1c/HwztiSSeXZNS2fZBySCFxnnsmRE2
-U1KQB2q/3V9MZEBX1/ZjUAsaZw7svy3rkS62dVhs7Y08dd8CJL3ERBQ/5RRXNVY5
-ZZNX22/vAgMBAAECggEAF2Nh1GSyO7w4LA+yxNYkg0AQGnyvsw8OPmkORlDJzOrC
-csa9BunVC79QzSldgRO3Phn630G6aRXwJCbd97SwkQYF+g1koWXy06usZoacTHnw
-SUTh2tx0+ypMJCIpHEJjyJ4oZtWoHUBKaemY30LmA8OcUMIysY8tVRe154Q7uHlP
-LWFS4Dm9T9MSo4egsmAkTvtTwgwxs0csOSujiHWaY6Kh5kuww6xdTMIRlgmdEpQ3
-2HRdzQBIyB0/KgXXjRZha4JtYi1nam1E2BjFYJF0hrEp7W+px7WKnHeE2Xpirjeo
-GU5fIe02YBk9sRh730AQoz86nzwdG5PKlDB2NCLrkQKBgQDdqGMXLzat8k4bOK9u
-+mQngV3FIWRuHBzMvjOL2N4ARobpB0K8zzSYactznJshkcJo0d7pkTlzrDwvQp3O
-8W99qmFq09qCvKKPlBXyN5RxWDYeoaqqs+iXHEfHfhQWpxedvw0Qs01Lshjs6gya
-WmoQ8fGASafaXXHe4nWhoF7znwKBgQC6D4k0jcufuByKuu3FmNhnEE3p5eSWpGoh
-iwhmnOIwD8NyghBskdWidpYI5eVuqBx5ku0aARa/tPhUo8phMT30UrDG1N2DruNv
-nDI5cX1sv40VQDo0S/uvx+jzOmffKm4D+sfUHp5VzIgjJQ5P8xT9NY59BnUTIZnd
-ZU3dEEKhsQKBgQDId+pmpYTGfUa2x+WicULzl8S+7RxvmW1SnxLvgAwII8EQMEjj
-imL/FW+z+Ac1rSYutuDsTTOwsi0ccRtYdnNnLBk/DKurYf+D62KN1kai3CzWN1Cr
-YlsRj7o7aoOwmR56xLeESyW1ODXizyrmzq7u9GJ+rB7rF2hNNHM+4lP98QKBgQC2
-GaqBwx29zqYwqU85i6SRCoYXHCejwHsXJUotk/JUc7kog1+rwvfCMCobv1XT/bkQ
-y9o/Dz3Cl05NGJlkkps+WwglMgUzcqGqhMcrLYZCPx/H4rqUoKFOo2u9UjaDVrWi
-M3oMg4MYGjxLmWLuoMy0Hgy9FOrUtJgw9YtFhzqPoQKBgEgUH1MH4OTOFTq/erZQ
-LfPbM1CCt8orx/XWa88jV/dzYhoa4g7/9fBuvLnpOKqmOTjeulINyRnmHjV6d/8x
-6ZTbNOuwgIPlMTYK+zYoRWbyc0Enq6JNxZC/AXRy9x4dATBEMUz85zDgBK62NJym
-hLgTE5fAEhkp8WhMwMQAVMlm
------END PRIVATE KEY-----
+[REDACTED_PRIVATE_KEY_ROTATE_BEFORE_PILOT]
 
 ================================================
 FILE: backend\data\keys\public.pem

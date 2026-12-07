@@ -604,6 +604,7 @@ app.use('/api/prescriptions', require('./routes/prescriptions'));
 app.use('/api/passport', require('./routes/qrPassport'));
 app.use('/api/sync', require('./routes/sync'));
 app.use('/api/tele', require('./routes/telemedicine'));
+app.use('/api/video', require('./routes/videoCall'));
 app.use('/api/ai', require('./routes/aiCopilot'));
 app.use('/api/admin', require('./routes/verification'));
 app.use('/api/abdm', require('./routes/abdm'));
@@ -2018,13 +2019,14 @@ io.on('connection', (socket) => {
   });
 
   socket.on('register-admin', (data) => {
-    const { id, token } = data;
+    const { id } = data || {};
+    const token = data?.token !== undefined ? data.token : socket.handshake?.auth?.token;
     if (!token) {
       return socket.emit('error-alert', { message: 'UNAUTHORIZED: Missing JWT token for registration.' });
     }
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
-      if (decoded.role !== 'admin') {
+      if (!['admin', 'city_admin'].includes(decoded.role)) {
         return socket.emit('error-alert', { message: 'UNAUTHORIZED: Administrative privileges required.' });
       }
     } catch (err) {
@@ -2309,7 +2311,8 @@ io.on('connection', (socket) => {
 
   // ── Multi-Entity Registration & Routing ────────────────────────────────────
   socket.on('register-ambulance', async (data) => {
-    const { unitId, token } = data;
+    const { unitId } = data || {};
+    const token = data?.token !== undefined ? data.token : socket.handshake?.auth?.token;
 
     if (!token) {
       return socket.emit('error-alert', { message: 'UNAUTHORIZED: Missing JWT token for registration.' });
@@ -2317,7 +2320,7 @@ io.on('connection', (socket) => {
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
       const isAuthorized = (decoded.role === 'ambulance' || decoded.role === 'paramedic') &&
-        (decoded.id === unitId || decoded.email?.toLowerCase() === unitId.toLowerCase());
+        !!unitId && (decoded.id === unitId || decoded.email?.toLowerCase() === String(unitId).toLowerCase());
       if (!isAuthorized) {
         return socket.emit('error-alert', { message: 'UNAUTHORIZED: Identity mismatch.' });
       }
@@ -2425,7 +2428,7 @@ io.on('connection', (socket) => {
     }
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
-      console.log(`[SOCKET_LOG] decoded token payload: ${JSON.stringify(decoded)}`);
+      console.log(`[SOCKET_LOG] decoded token id=${decoded.id} role=${decoded.role}`);
       const isAuthorized =
         (decoded.role === 'hospital' && decoded.id === id) ||
         ((decoded.role === 'hospital' || decoded.role === 'doctor' || decoded.role === 'hospital_admin') && decoded.hospital_id === id);
@@ -2499,7 +2502,23 @@ io.on('connection', (socket) => {
   });
 
   socket.on('register-user', (data) => {
-    const { userId, location } = data;
+    const { userId, location } = data || {};
+    const token = data?.token !== undefined ? data.token : socket.handshake?.auth?.token;
+    if (!token) {
+      return socket.emit('error-alert', { message: 'UNAUTHORIZED: Missing JWT token for registration.' });
+    }
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET);
+      const allowedUserRoles = ['patient', 'user', 'family', 'admin', 'city_admin'];
+      const isAuthorized = allowedUserRoles.includes(decoded.role) &&
+        (decoded.id === userId || ['admin', 'city_admin'].includes(decoded.role));
+      if (!isAuthorized) {
+        return socket.emit('error-alert', { message: 'UNAUTHORIZED: Identity mismatch.' });
+      }
+    } catch (err) {
+      return socket.emit('error-alert', { message: 'UNAUTHORIZED: Invalid or expired JWT token.' });
+    }
+
     users[userId] = socket.id;
     role = 'user';
     // spawnVirtualAmbulances(location); // disabled simulated fleet to show only registered database units
