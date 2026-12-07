@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import LanguageSwitcher from './LanguageSwitcher';
 import LiveRouteMap from './LiveRouteMap';
 import VideoCall from './VideoCall';
 import { showAlert } from '../utils/alert';
@@ -169,6 +171,51 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
   const [accidentCountdown, setAccidentCountdown] = useState(30);
   const [greenCorridorActive, setGreenCorridorActive] = useState(null);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const { t, i18n } = useTranslation();
+  const [sosNotes, setSosNotes] = useState('');
+  const [speechLang, setSpeechLang] = useState(() => {
+    const cur = i18n.language || 'en';
+    return cur === 'mr' ? 'mr-IN' : cur === 'hi' ? 'hi-IN' : 'en-IN';
+  });
+  const [isDictatingNotes, setIsDictatingNotes] = useState(false);
+  const notesRecognitionRef = useRef(null);
+
+  useEffect(() => {
+    const next = i18n.language === 'mr' ? 'mr-IN' : i18n.language === 'hi' ? 'hi-IN' : 'en-IN';
+    setSpeechLang(next);
+  }, [i18n.language]);
+
+  const toggleSosNotesVoice = () => {
+    if (isDictatingNotes && notesRecognitionRef.current) {
+      notesRecognitionRef.current.stop();
+      setIsDictatingNotes(false);
+      return;
+    }
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      showAlert(t('sos.voiceNoteUnsupported'));
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.lang = speechLang;
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const spoken = Array.from(event.results || [])
+        .map((r) => r[0]?.transcript || '')
+        .join(' ')
+        .trim();
+      if (spoken) {
+        setSosNotes((prev) => (prev ? `${prev} ${spoken}` : spoken));
+      }
+    };
+    recognition.onerror = () => setIsDictatingNotes(false);
+    recognition.onend = () => setIsDictatingNotes(false);
+    notesRecognitionRef.current = recognition;
+    setIsDictatingNotes(true);
+    recognition.start();
+  };
+
   const [voiceSosActive, setVoiceSosActive] = useState(false);
   const [wearableConnected, setWearableConnected] = useState(false);
   const [pairedDevice, setPairedDevice] = useState(null);
@@ -613,6 +660,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       return;
     }
     const recognition = new SpeechRecognition();
+    recognition.lang = speechLang || 'en-IN';
     recognition.continuous = true;
     recognition.interimResults = true;
     
@@ -620,7 +668,17 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const transcript = event.results[i][0].transcript.toLowerCase();
         console.log("[SPEECH RAW INDEX]", i, transcript);
-        if (transcript.includes("help") || transcript.includes("emergency") || transcript.includes("accident") || transcript.includes("sos") || transcript.includes("save")) {
+        if (
+          transcript.includes("help") ||
+          transcript.includes("emergency") ||
+          transcript.includes("accident") ||
+          transcript.includes("sos") ||
+          transcript.includes("save") ||
+          transcript.includes("मदद") ||
+          transcript.includes("मदत") ||
+          transcript.includes("वाचवा") ||
+          transcript.includes("बचाओ")
+        ) {
           playAlertBeep();
           showAlert("🎙️ Voice SOS Detected! Triggering Emergency Sequence...");
           setVoiceSosActive(false); // Stop listening
@@ -840,11 +898,17 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       return;
     }
 
+    const sosConditionText = sosNotes.trim()
+      ? `SOS EMERGENCY — ${sosNotes.trim()}`
+      : 'SOS EMERGENCY — IMMEDIATE DISPATCH REQUIRED';
+
     socket.emit('request-ambulance', {
       userId,
       userLocation,
       ambulanceId: ambId,
-      patientDetails: isSOS ? { name: 'Unknown (SOS)', age: '', condition, bloodGroup: '', mobile: userPhone } : patientData,
+      patientDetails: isSOS
+        ? { name: 'Unknown (SOS)', age: '', condition: sosConditionText, sosNotes: sosNotes.trim(), language: i18n.language, bloodGroup: '', mobile: userPhone }
+        : { ...patientData, sosNotes: sosNotes.trim(), language: i18n.language },
       isEmergency: true,
       userPhone
     });
@@ -1104,7 +1168,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         </div>
 
         {/* Action buttons embedded natively in the flex layout */}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <LanguageSwitcher compact />
           <button onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10 }}>
             ROLE 🔄
           </button>
@@ -1152,43 +1217,114 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           
           {/* === SOS PANIC BUTTON === */}
           {requestStatus === 'idle' && (
-            <button
-              onClick={requestSOSDispatch}
-              className="sos-emergency-btn"
-              disabled={isSOSRequestSending}
-              style={{
-                width: '100%',
-                marginBottom: 16,
-                background: isSOSRequestSending ? 'rgba(255,184,0,0.1)' : 'linear-gradient(135deg, rgba(255,30,30,0.25), rgba(220,0,0,0.15))',
-                border: isSOSRequestSending ? '2px solid #ffb800' : '2px solid #ff2222', borderRadius: 10, cursor: isSOSRequestSending ? 'not-allowed' : 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
-                animation: isSOSRequestSending ? 'pulse 2s infinite' : 'sosGlow 1.5s ease-in-out infinite', boxShadow: isSOSRequestSending ? 'none' : '0 0 20px rgba(255,30,30,0.3)',
-                transition: 'all 0.2s', padding: '12px 14px', height: 'auto', minHeight: 64
-              }}
-            >
-              <span style={{ fontSize: 24, flexShrink: 0 }}>{isSOSRequestSending ? '📡' : '🆘'}</span>
-              <div style={{ textAlign: 'left', flex: 1, minWidth: 0 }}>
-                <div style={{ fontFamily: "'Orbitron'", fontSize: 14, color: isSOSRequestSending ? '#ffb800' : '#ff4444', fontWeight: 900, letterSpacing: '0.05em', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-                  {isSOSRequestSending ? 'FINDING AMBULANCE...' : 'SOS EMERGENCY'}
+            <>
+              <button
+                onClick={requestSOSDispatch}
+                className="sos-emergency-btn"
+                disabled={isSOSRequestSending}
+                style={{
+                  width: '100%',
+                  marginBottom: 12,
+                  background: isSOSRequestSending ? 'rgba(255,184,0,0.1)' : 'linear-gradient(135deg, rgba(255,30,30,0.25), rgba(220,0,0,0.15))',
+                  border: isSOSRequestSending ? '2px solid #ffb800' : '2px solid #ff2222', borderRadius: 10, cursor: isSOSRequestSending ? 'not-allowed' : 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+                  animation: isSOSRequestSending ? 'pulse 2s infinite' : 'sosGlow 1.5s ease-in-out infinite', boxShadow: isSOSRequestSending ? 'none' : '0 0 20px rgba(255,30,30,0.3)',
+                  transition: 'all 0.2s', padding: '12px 14px', height: 'auto', minHeight: 64
+                }}
+              >
+                <span style={{ fontSize: 24, flexShrink: 0 }}>{isSOSRequestSending ? '📡' : '🆘'}</span>
+                <div style={{ textAlign: 'left', flex: 1, minWidth: 0 }}>
+                  <div style={{ fontFamily: "'Orbitron'", fontSize: 14, color: isSOSRequestSending ? '#ffb800' : '#ff4444', fontWeight: 900, letterSpacing: '0.05em', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                    {isSOSRequestSending ? t('sos.findingAmbulance') : t('sos.emergencyDispatchBtn')}
+                  </div>
+                  <div style={{ fontSize: 9.5, color: isSOSRequestSending ? 'rgba(255,184,0,0.7)' : 'rgba(255,100,100,0.7)', marginTop: 1, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                    {isSOSRequestSending ? t('sos.connectingNetwork') : t('sos.alertsNearest')}
+                  </div>
                 </div>
-                <div style={{ fontSize: 9.5, color: isSOSRequestSending ? 'rgba(255,184,0,0.7)' : 'rgba(255,100,100,0.7)', marginTop: 1, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-                  {isSOSRequestSending ? 'Connecting you to city response network...' : 'Instantly alerts nearest ambulance'}
+              </button>
+
+              {/* === MULTILINGUAL SOS NOTES & WEB SPEECH API VOICE INPUT === */}
+              <div style={{
+                background: 'rgba(10, 22, 48, 0.7)',
+                border: '1px solid rgba(0, 200, 255, 0.2)',
+                borderRadius: 10,
+                padding: 12,
+                marginBottom: 16
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  <span style={{ fontSize: 10, fontFamily: "'Orbitron'", color: '#00c8ff', fontWeight: 700 }}>
+                    {t('sos.sosNotesLabel')}
+                  </span>
+                  <select
+                    aria-label={t('sos.voiceLanguageLabel')}
+                    value={speechLang}
+                    onChange={(e) => setSpeechLang(e.target.value)}
+                    style={{
+                      background: 'rgba(0, 0, 0, 0.45)',
+                      border: '1px solid rgba(0, 200, 255, 0.3)',
+                      borderRadius: 5,
+                      color: '#00c8ff',
+                      fontSize: 10,
+                      padding: '3px 6px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="en-IN">English (en-IN)</option>
+                    <option value="hi-IN">हिन्दी (hi-IN)</option>
+                    <option value="mr-IN">मराठी (mr-IN)</option>
+                  </select>
                 </div>
+                <textarea
+                  value={sosNotes}
+                  onChange={(e) => setSosNotes(e.target.value)}
+                  placeholder={t('sos.sosNotesPlaceholder')}
+                  rows={2}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    background: 'rgba(0, 0, 0, 0.35)',
+                    border: '1px solid rgba(0, 200, 255, 0.2)',
+                    borderRadius: 6,
+                    color: '#e0eaff',
+                    fontSize: 12,
+                    padding: '8px 10px',
+                    resize: 'vertical',
+                    marginBottom: 8
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={toggleSosNotesVoice}
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    background: isDictatingNotes ? 'rgba(0, 255, 136, 0.18)' : 'rgba(0, 200, 255, 0.12)',
+                    border: `1px solid ${isDictatingNotes ? '#00ff88' : '#00c8ff'}`,
+                    borderRadius: 6,
+                    color: isDictatingNotes ? '#00ff88' : '#00c8ff',
+                    fontFamily: "'Orbitron'",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  🎙️ {isDictatingNotes ? `${t('sos.voiceNoteListening')} (${speechLang})` : `${t('sos.voiceNoteStart')} (${speechLang})`}
+                </button>
               </div>
-            </button>
+            </>
           )}
 
           {/* === ENTERPRISE FEATURE QUICK ACCESS === */}
           <div className="feature-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 16 }}>
             {[
               { icon: '🧠', label: 'AI COPILOT', sublabel: 'Analyze symptoms', color: '#00c8ff', action: () => routeTo('ai-copilot') },
-              { icon: '❤️', label: 'CPR GUIDE', sublabel: 'Life-saving mode', color: '#ff4444', action: () => routeTo('cpr') },
+              { icon: '❤️', label: t('cpr.mobileCprGuide'), sublabel: 'Life-saving mode', color: '#ff4444', action: () => routeTo('cpr') },
               { icon: '🩸', label: 'BLOOD NET', sublabel: 'Find blood banks', color: '#ff4444', action: () => routeTo('blood-network') },
               { icon: '🚑', label: 'MARKETPLACE', sublabel: 'Book ambulance', color: '#ffb800', action: () => routeTo('marketplace') },
-              { icon: '🧍', label: 'HEALTH PORTAL', sublabel: 'My Medical File', color: '#00c8ff', action: () => routeTo('health-portal') },
+              { icon: '🧍', label: t('portal.tabs.overview'), sublabel: 'My Medical File', color: '#00c8ff', action: () => routeTo('health-portal') },
               { icon: '🛡️', label: 'CPR RESPO', sublabel: 'Volunteer Net', color: '#ff4444', action: () => routeTo('cpr-volunteer') },
               { icon: '🚁', label: 'DRONE AED', sublabel: 'Rapid Airway', color: '#00c8ff', action: () => routeTo('drone-dispatch') },
-              { icon: '🎙️', label: 'VOICE SOS', sublabel: voiceSosActive ? 'Listening...' : 'Say "Help"', color: voiceSosActive ? '#00ff88' : '#8888ff', action: () => setVoiceSosActive(!voiceSosActive) },
+              { icon: '🎙️', label: t('sos.voiceSosLabel'), sublabel: voiceSosActive ? t('sos.voiceSosListening') : t('sos.voiceSosHint'), color: voiceSosActive ? '#00ff88' : '#8888ff', action: () => setVoiceSosActive(!voiceSosActive) },
               { icon: '🔐', label: 'PRIVACY', sublabel: 'Consent & Erasure', color: '#00ff88', action: () => setShowPrivacyModal(true) },
               { icon: '⚙️', label: 'SETTINGS', sublabel: 'Account & Security', color: '#a78bfa', action: () => routeTo('account-settings') },
               { 

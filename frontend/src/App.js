@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { io } from 'socket.io-client';
 import { API_BASE_URL, SOCKET_URL } from './config/api';
+import LanguageSwitcher from './components/LanguageSwitcher';
 import AmbulanceStreamer from './components/AmbulanceStreamer';
 import HospitalDashboard from './components/HospitalDashboard';
 import UserDashboard from './components/UserDashboard';
@@ -772,7 +774,7 @@ function RoleSelector({ onSelect }) {
       <div style={{
         display: 'flex', gap: 24, marginBottom: 48, padding: '8px 24px',
         border: '1px solid rgba(0,200,255,0.15)', borderRadius: 4,
-        background: 'rgba(0,200,255,0.03)',
+        background: 'rgba(0,200,255,0.03)', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center'
       }}>
         {[['SYSTEM', 'ONLINE', '#00ff88'], ['NETWORK', 'ACTIVE', '#00c8ff'], ['ALERT', 'STANDBY', '#ffb800']].map(([label, val, color]) => (
           <div key={label} style={{ textAlign: 'center' }}>
@@ -780,6 +782,7 @@ function RoleSelector({ onSelect }) {
             <div style={{ fontSize: 13, color, fontWeight: 700, fontFamily: "'Share Tech Mono'", animation: 'pulse-glow 2s ease infinite' }}>{val}</div>
           </div>
         ))}
+        <LanguageSwitcher compact />
       </div>
 
       {/* Role cards */}
@@ -1090,6 +1093,7 @@ function MfaSetupScreen({ setupToken, onComplete, onCancel }) {
 
 /* ─── Login & Registration Screen Component with 2FA ───────────────────── */
 function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onClose, defaultIsRegister }) {
+  const { t } = useTranslation();
   const [isRegister, setIsRegister] = useState(() => {
     const saved = localStorage.getItem(`draft_${defaultRole}_isRegister`);
     return saved !== null ? saved === 'true' : (defaultIsRegister || false);
@@ -1749,7 +1753,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                 </button>
                 {defaultRole === 'user' && (
                   <button type="button" onClick={triggerGuestEmergencySOS} style={{ width: '100%', marginTop: 8, padding: '12px', background: 'linear-gradient(135deg, #ff3333, #aa0000)', border: '1px solid #ff4444', color: '#fff', borderRadius: 6, fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 0 15px rgba(255,0,0,0.3)', letterSpacing: '0.05em' }}>
-                    🚨 GUEST EMERGENCY DISPATCH (NO LOGIN)
+                    🚨 {t('sos.guestEmergencyDispatch')}
                   </button>
                 )}
               </form>

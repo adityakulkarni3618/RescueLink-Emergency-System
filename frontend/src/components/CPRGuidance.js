@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import LanguageSwitcher from './LanguageSwitcher';
 
 // CPR Audio Engine using Web Audio API
 let audioCtx = null;
@@ -81,6 +83,7 @@ function HeartCompressionVisual({ isCompressing, compressionCount, bpm }) {
 }
 
 export default function CPRGuidance({ onSOS, onClose }) {
+  const { t } = useTranslation();
   const [step, setStep] = useState(0); // 0 = intro, 1-6 = steps
   const [isRunning, setIsRunning] = useState(false);
   const [compressionCount, setCompressionCount] = useState(0);
@@ -222,20 +225,21 @@ export default function CPRGuidance({ onSOS, onClose }) {
       <div style={{
         background: 'rgba(255,20,20,0.15)', borderBottom: '2px solid rgba(255,50,50,0.4)',
         padding: '12px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        animation: 'cprFlash 1.5s ease-in-out infinite'
+        animation: 'cprFlash 1.5s ease-in-out infinite', flexWrap: 'wrap', gap: 10
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <div style={{ fontSize: 28, animation: 'emergencyBlink 0.8s step-end infinite' }}>🚨</div>
           <div>
             <div style={{ fontFamily: "'Orbitron'", fontSize: 16, color: '#ff4444', fontWeight: 900, letterSpacing: '0.15em' }}>
-              CPR GUIDANCE — EMERGENCY MODE
+              {t('cpr.emergencyModeTitle')}
             </div>
             <div style={{ fontSize: 11, color: 'rgba(255,150,150,0.6)', fontFamily: "'Share Tech Mono'" }}>
-              Stay calm. You can save a life. Follow each step carefully.
+              {t('cpr.stayCalm')}
             </div>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <LanguageSwitcher compact />
           {isRunning && (
             <div style={{ fontFamily: "'Share Tech Mono'", color: '#ffb800', fontSize: 18, fontWeight: 700 }}>
               ⏱ {formatTime(elapsed)}
@@ -251,7 +255,7 @@ export default function CPRGuidance({ onSOS, onClose }) {
           <button onClick={onClose} style={{
             padding: '8px 16px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.2)',
             borderRadius: 8, color: 'rgba(255,255,255,0.5)', cursor: 'pointer', fontFamily: "'Orbitron'", fontSize: 11
-          }}>CLOSE</button>
+          }}>{t('common.close')}</button>
         </div>
       </div>
 
@@ -264,11 +268,10 @@ export default function CPRGuidance({ onSOS, onClose }) {
             <div style={{ textAlign: 'center', marginBottom: 32 }}>
               <div style={{ fontSize: 60, marginBottom: 16 }}>💗</div>
               <div style={{ fontFamily: "'Orbitron'", fontSize: 22, color: '#ff4444', marginBottom: 12 }}>
-                CPR STEP-BY-STEP GUIDE
+                {t('cpr.stepByStepTitle')}
               </div>
               <div style={{ fontSize: 14, color: 'rgba(220,230,255,0.7)', lineHeight: 1.7, marginBottom: 24 }}>
-                High-quality CPR doubles survival rates.<br />
-                <strong style={{ color: '#ff6666' }}>Keep going until ambulance arrives.</strong>
+                {t('cpr.introSubtext')}
               </div>
               <div style={{ display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap' }}>
                 <button onClick={startCPR} style={{
@@ -276,14 +279,14 @@ export default function CPRGuidance({ onSOS, onClose }) {
                   border: '2px solid #ff4444', borderRadius: 12, color: '#ff4444',
                   fontFamily: "'Orbitron'", fontSize: 14, fontWeight: 700, cursor: 'pointer', letterSpacing: '0.1em'
                 }}>
-                  ▶️ START CPR METRONOME
+                  ▶️ {t('cpr.startMetronome')}
                 </button>
                 <button onClick={() => setStep(1)} style={{
                   padding: '16px 32px', background: 'rgba(0,200,255,0.1)',
                   border: '1px solid rgba(0,200,255,0.4)', borderRadius: 12, color: '#00c8ff',
                   fontFamily: "'Orbitron'", fontSize: 14, cursor: 'pointer', letterSpacing: '0.08em'
                 }}>
-                  📖 LEARN THE STEPS
+                  📖 {t('cpr.learnSteps')}
                 </button>
               </div>
             </div>
@@ -291,9 +294,9 @@ export default function CPRGuidance({ onSOS, onClose }) {
             {/* CPR Info Cards */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginTop: 12 }}>
               {[
-                { label: 'COMPRESSION RATE', value: '100-120', unit: 'per minute', color: '#ff4444' },
-                { label: 'COMPRESSION DEPTH', value: '5-6', unit: 'centimeters', color: '#ffb800' },
-                { label: 'CYCLE RATIO', value: '30:2', unit: 'compressions:breaths', color: '#00c8ff' },
+                { label: t('cpr.cards.rateLabel'), value: t('cpr.cards.rateValue'), unit: t('cpr.cards.rateUnit'), color: '#ff4444' },
+                { label: t('cpr.cards.depthLabel'), value: t('cpr.cards.depthValue'), unit: t('cpr.cards.depthUnit'), color: '#ffb800' },
+                { label: t('cpr.cards.ratioLabel'), value: t('cpr.cards.ratioValue'), unit: t('cpr.cards.ratioUnit'), color: '#00c8ff' },
               ].map((c, i) => (
                 <div key={i} style={{
                   background: `rgba(${c.color === '#ff4444' ? '255,68,68' : c.color === '#ffb800' ? '255,184,0' : '0,200,255'},0.08)`,
@@ -334,13 +337,13 @@ export default function CPRGuidance({ onSOS, onClose }) {
                   {CPR_STEPS[step - 1].icon}
                 </div>
                 <div style={{ fontFamily: "'Orbitron'", fontSize: 18, color: '#ff6666', fontWeight: 700, letterSpacing: '0.1em', marginBottom: 16 }}>
-                  STEP {step}: {CPR_STEPS[step - 1].title}
+                  {t('cpr.stepPrefix')} {step}: {t(`cpr.steps.${step}.title`, { defaultValue: CPR_STEPS[step - 1].title })}
                 </div>
                 <div style={{ fontSize: 18, color: '#e0eaff', lineHeight: 1.6, marginBottom: 16 }}>
-                  {CPR_STEPS[step - 1].desc}
+                  {t(`cpr.steps.${step}.desc`, { defaultValue: CPR_STEPS[step - 1].desc })}
                 </div>
                 <div style={{ fontSize: 13, color: 'rgba(160,200,255,0.7)', lineHeight: 1.7, background: 'rgba(0,200,255,0.05)', padding: '14px 20px', borderRadius: 10, border: '1px solid rgba(0,200,255,0.15)', marginBottom: 24 }}>
-                  {CPR_STEPS[step - 1].detail}
+                  {t(`cpr.steps.${step}.detail`, { defaultValue: CPR_STEPS[step - 1].detail })}
                 </div>
                 <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
                   {step > 1 && <button onClick={() => setStep(s => s - 1)} style={{
@@ -356,7 +359,7 @@ export default function CPRGuidance({ onSOS, onClose }) {
                     <button onClick={startCPR} style={{
                       padding: '12px 24px', background: 'rgba(255,30,30,0.3)', border: '2px solid #ff4444', borderRadius: 10,
                       color: '#ff4444', cursor: 'pointer', fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 700
-                    }}>▶ START CPR</button>
+                    }}>▶ {t('cpr.startCpr')}</button>
                   )}
                 </div>
               </div>

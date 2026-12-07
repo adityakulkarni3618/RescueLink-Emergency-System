@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Animated } from 'react-native';
+import { View, Text, StyleSheet, Animated, ScrollView } from 'react-native';
+import i18n, { SupportedLanguage } from '../../i18n';
+import LanguageSwitcher from '../../components/LanguageSwitcher';
 
 export default function CPRGuideScreen() {
   const [pulse] = useState(new Animated.Value(1));
+  const [lang, setLang] = useState<SupportedLanguage>((i18n.language as SupportedLanguage) || 'en');
 
   useEffect(() => {
     // CPR chest compression rhythm (100-120 beats per minute = ~1 beat per 550ms)
@@ -15,21 +18,22 @@ export default function CPRGuideScreen() {
   }, []);
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>EMERGENCY CPR ASSISTANT</Text>
-      <Text style={styles.subtitle}>Match chest compressions to the flashing rhythm</Text>
+    <ScrollView contentContainerStyle={styles.container}>
+      <LanguageSwitcher currentLang={lang} onChange={setLang} />
+      <Text style={[styles.title, { marginTop: 16 }]}>{i18n.t('cpr.mobileTitle', { lng: lang })}</Text>
+      <Text style={styles.subtitle}>{i18n.t('cpr.mobileSubtitle', { lng: lang })}</Text>
 
       <Animated.View style={[styles.rhythmIndicator, { transform: [{ scale: pulse }] }]}>
-        <Text style={styles.pulseText}>PUSH</Text>
+        <Text style={styles.pulseText}>{i18n.t('cpr.pushLabel', { lng: lang })}</Text>
       </Animated.View>
 
       <View style={styles.instructions}>
-        <Text style={styles.step}>1. Place hands in the center of the chest.</Text>
-        <Text style={styles.step}>2. Push down hard and fast (5-6 cm depth).</Text>
-        <Text style={styles.step}>3. Allow the chest to fully recoil between pushes.</Text>
-        <Text style={styles.step}>4. Keep pushing until the emergency squad arrives.</Text>
+        <Text style={styles.step}>1. {i18n.t('cpr.steps.1.title', { lng: lang })} — {i18n.t('cpr.steps.1.desc', { lng: lang })}</Text>
+        <Text style={styles.step}>2. {i18n.t('cpr.steps.3.title', { lng: lang })} — {i18n.t('cpr.steps.3.desc', { lng: lang })}</Text>
+        <Text style={styles.step}>3. {i18n.t('cpr.steps.4.title', { lng: lang })} — {i18n.t('cpr.steps.4.desc', { lng: lang })}</Text>
+        <Text style={styles.step}>4. {i18n.t('cpr.steps.5.title', { lng: lang })} — {i18n.t('cpr.steps.5.desc', { lng: lang })}</Text>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
