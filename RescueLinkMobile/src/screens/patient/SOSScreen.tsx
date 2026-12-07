@@ -17,24 +17,38 @@ export default function PatientHomeScreen({ navigation }: any) {
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [nearbyAmbulances, setNearbyAmbulances] = useState<any[]>([]);
-  const [currentCoords, setCurrentCoords] = useState<any>({ latitude: 18.5204, longitude: 73.8567 });
+  const [currentCoords, setCurrentCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'LIVE' | 'UNAVAILABLE'>('UNAVAILABLE');
 
   const countdownIntervalRef = useRef<any>(null);
   const socketRef = useRef<any>(null);
 
   useEffect(() => {
-    // Connect socket
-    socketRef.current = io(SOCKET_URL);
-    
-    // Track location and fetch nearby ambulances
     (async () => {
+      const token = await AsyncStorage.getItem('rescueLinkJWT');
+      socketRef.current = io(SOCKET_URL, {
+        auth: token ? { token } : undefined,
+        query: { role: 'user' }
+      });
+
+      const servicesEnabled = await Location.hasServicesEnabledAsync();
       const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const { latitude, longitude } = loc.coords;
-      setCurrentCoords({ latitude, longitude });
-      fetchNearbyAmbulances(latitude, longitude);
+      if (!servicesEnabled || status !== 'granted') {
+        setGpsStatus('UNAVAILABLE');
+        setCurrentCoords(null);
+        return;
+      }
+
+      try {
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        const { latitude, longitude } = loc.coords;
+        setCurrentCoords({ latitude, longitude });
+        setGpsStatus('LIVE');
+        fetchNearbyAmbulances(latitude, longitude);
+      } catch (e) {
+        setGpsStatus('UNAVAILABLE');
+        setCurrentCoords(null);
+      }
     })();
 
     return () => {
@@ -98,13 +112,14 @@ export default function PatientHomeScreen({ navigation }: any) {
       const userStr = await AsyncStorage.getItem('rescueLinkUser');
       const user = userStr ? JSON.parse(userStr) : null;
 
-      // Socket broadcast
+      // Socket broadcast (never fabricate coordinates if unavailable)
       if (socketRef.current) {
         socketRef.current.emit('emergency-request', {
-          lat: currentCoords.latitude,
-          lng: currentCoords.longitude,
+          lat: currentCoords ? currentCoords.latitude : null,
+          lng: currentCoords ? currentCoords.longitude : null,
+          gpsStatus,
           userId: user?.id || 'pat-mock',
-          address: 'Current Location'
+          address: currentCoords ? 'GPS Verified Location' : 'GPS Unavailable'
         });
       }
 
@@ -158,21 +173,27 @@ export default function PatientHomeScreen({ navigation }: any) {
 
           {/* Map & Quick Links */}
           <View style={{ width: '100%' }}>
-            <Text style={styles.subLabel}>{i18n.t('sos.mobileNearbyAmbulances', { lng: lang })}</Text>
-            <MapView
-              style={styles.map}
-              region={{
-                latitude: currentCoords.latitude,
-                longitude: currentCoords.longitude,
-                latitudeDelta: 0.015,
-                longitudeDelta: 0.015
-              }}
-            >
-              <Marker coordinate={currentCoords} title="My Location" pinColor="green" />
-              {nearbyAmbulances.map((amb, idx) => (
-                <Marker key={amb.id || idx.toString()} coordinate={{ latitude: amb.latitude, longitude: amb.longitude }} title={amb.name} pinColor="red" />
-              ))}
-            </MapView>
+            <Text style={styles.subLabel}>{i18n.t('sos.mobileNearbyAmbulances', { lng: lang })} ({gpsStatus})</Text>
+            {currentCoords ? (
+              <MapView
+                style={styles.map}
+                region={{
+                  latitude: currentCoords.latitude,
+                  longitude: currentCoords.longitude,
+                  latitudeDelta: 0.015,
+                  longitudeDelta: 0.015
+                }}
+              >
+                <Marker coordinate={currentCoords} title="My Location" pinColor="green" />
+                {nearbyAmbulances.map((amb, idx) => (
+                  <Marker key={amb.id || idx.toString()} coordinate={{ latitude: amb.latitude, longitude: amb.longitude }} title={amb.name} pinColor="red" />
+                ))}
+              </MapView>
+            ) : (
+              <View style={[styles.map, { justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(255,68,68,0.08)', borderWidth: 1, borderColor: 'rgba(255,68,68,0.35)' }]}>
+                <Text style={{ color: '#ff8888', fontWeight: 'bold', fontSize: 12 }}>GPS UNAVAILABLE — Grant location access to view map</Text>
+              </View>
+            )}
 
             <View style={styles.linksRow}>
               <TouchableOpacity style={styles.linkCard} onPress={() => navigation.navigate('CPR')}>

@@ -74,14 +74,8 @@ export default function NavigationScreen({ route, navigation }: any) {
   const triggerEmergencyAlert = async (msg: string) => {
     setAlertMessage(msg);
     try {
-      // Load and play alert sound
       await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-      const { sound } = await Audio.Sound.createAsync(
-        require('../../assets/alert.mp3'), // Placeholder: must exist or map to fallback
-        { shouldPlay: true, isLooping: false }
-      );
-      soundRef.current = sound;
-      await sound.playAsync();
+      Speech.speak(msg, { rate: 1.0, pitch: 1.0, language: 'en' });
     } catch (e) {
       console.log('[AUDIO ALARM ERR]', e);
     }

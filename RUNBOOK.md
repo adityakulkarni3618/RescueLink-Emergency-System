@@ -68,3 +68,23 @@ When PostgreSQL disconnects, the server automatically routes incoming records to
 If the server remains unresponsive after 5 minutes:
 1. **Relay Instructions**: Paramedics must switch to standard radio (wireless static channels) or phone cellular communication to announce arrival/NEWS2 triage levels.
 2. **Offline Mode**: Paramedics use the RescueLink PWA offline mode to queue incident notes locally. Telemetry syncs automatically once the network recovers.
+
+
+---
+
+## Observability & Alerting
+
+### Prometheus Metrics (`GET /metrics`)
+- Protected via `METRICS_TOKEN` environment variable.
+- Clients must authenticate using either `Authorization: Bearer <METRICS_TOKEN>` or `x-metrics-token: <METRICS_TOKEN>`. Returns `503` if `METRICS_TOKEN` is unset, `401` if missing, `403` if invalid.
+- Exported custom metrics:
+  - `rescuelink_active_sockets` — Active connected Socket.IO clients gauge
+  - `rescuelink_active_incidents` — Active non-completed emergency incidents gauge
+  - `rescuelink_dispatch_latency_seconds` — Dispatch acceptance latency histogram (`acceptedAt - createdAt`)
+  - `rescuelink_provider_status` — Provider readiness gauge (`provider`, `status` labels; `1`=LIVE, `0.5`=SIMULATED/ESTIMATED/SANDBOX, `0`=UNAVAILABLE)
+
+### Sentry Error Tracking
+- Controlled strictly via `SENTRY_DSN` environment variable.
+- When `SENTRY_DSN` is unset/empty, Sentry initialization is skipped cleanly (no outbound telemetry).
+- When `SENTRY_DSN` is set, unhandled Express route errors, `uncaughtException`, and `unhandledRejection` events are captured with request/source metadata.
+- Optional overrides: `SENTRY_ENVIRONMENT` (defaults to `APP_MODE`) and `SENTRY_TRACES_SAMPLE_RATE` (defaults to `0.1`).

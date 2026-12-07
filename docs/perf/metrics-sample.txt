@@ -1,0 +1,33 @@
+HTTP 200
+# HELP rescuelink_active_sockets Current number of active connected Socket.IO clients
+# TYPE rescuelink_active_sockets gauge
+rescuelink_active_sockets 0
+
+# HELP rescuelink_active_incidents Current number of non-completed emergency incidents in memory
+# TYPE rescuelink_active_incidents gauge
+rescuelink_active_incidents 0
+
+# HELP rescuelink_dispatch_latency_seconds Time from SOS signal creation to ambulance dispatch acceptance in seconds
+# TYPE rescuelink_dispatch_latency_seconds histogram
+rescuelink_dispatch_latency_seconds_bucket{le="0.05"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="0.1"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="0.25"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="0.5"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="1"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="2.5"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="5"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="10"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="30"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="60"} 0
+rescuelink_dispatch_latency_seconds_bucket{le="+Inf"} 0
+rescuelink_dispatch_latency_seconds_sum 0
+rescuelink_dispatch_latency_seconds_count 0
+
+# HELP rescuelink_provider_status Provider operational state (1=LIVE, 0.5=SIMULATED/ESTIMATED/SANDBOX, 0=UNAVAILABLE)
+# TYPE rescuelink_provider_status gauge
+rescuelink_provider_status{provider="gpsProvider",status="LIVE"} 1
+rescuelink_provider_status{provider="routingProvider",status="LIVE"} 1
+rescuelink_provider_status{provider="vitalsProvider",status="SIMULATED"} 0.5
+rescuelink_provider_status{provider="trafficControllerAdapter",status="SIMULATED"} 0.5
+rescuelink_provider_status{provider="smsProvider",status="UNAVAILABLE"} 0
+rescuelink_provider_status{provider="abdmProvider",status="LIVE"} 1
