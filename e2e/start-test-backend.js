@@ -2,6 +2,7 @@ process.env.NODE_ENV = 'test';
 process.env.FORCE_SQLITE = 'true';
 process.env.DISABLE_MFA = 'true';
 process.env.PORT = process.env.E2E_BACKEND_PORT || '5055';
+process.env.SOCKET_MAX_CONN_PER_IP = process.env.SOCKET_MAX_CONN_PER_IP || '25';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'e2e_test_jwt_secret_for_rescuelink_32_chars';
 process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || '61'.repeat(32);
 

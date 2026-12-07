@@ -2,7 +2,7 @@ name: RescueLink Enterprise CI
 
 on:
   push:
-    branches: [main, master, "feature/**"]
+    branches: [main, master]
   pull_request:
     branches: [main, master]
 

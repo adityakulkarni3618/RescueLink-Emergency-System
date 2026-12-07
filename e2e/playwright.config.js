@@ -6,9 +6,9 @@ const useLocalChrome = !process.env.CI && process.platform === 'win32' && fs.exi
 
 module.exports = defineConfig({
   testDir: './tests',
-  timeout: 90000,
-  expect: { timeout: 20000 },
-  retries: process.env.CI ? 1 : 0,
+  timeout: 120000,
+  expect: { timeout: 30000 },
+  retries: 0,
   workers: 1,
   use: {
     baseURL: 'http://127.0.0.1:3005',

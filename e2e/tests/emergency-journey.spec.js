@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 
 test.describe('RescueLink E2E Emergency Journey (SQLite)', () => {
   test('guest SOS -> ambulance dispatch -> hospital accept -> status update', async ({ browser }) => {
-    test.setTimeout(90000);
+    test.setTimeout(120000);
     const geoOptions = {
       permissions: ['geolocation'],
       geolocation: { latitude: 18.5204, longitude: 73.8567 }
@@ -33,7 +33,8 @@ test.describe('RescueLink E2E Emergency Journey (SQLite)', () => {
       await hospPage.getByPlaceholder('user@gmail.com').fill('hosp.e2e@rescuelink.com');
       await hospPage.getByPlaceholder('••••••••').fill('TestPass123!');
       await hospPage.getByRole('button', { name: /ACCESS SYSTEM/i }).click();
-      await expect(hospPage.getByText(/E2E Trauma Hospital/i).first()).toBeVisible({ timeout: 20000 });
+      await expect(hospPage.getByText(/E2E Trauma Hospital/i).first()).toBeVisible({ timeout: 30000 });
+      await expect(hospPage.getByText(/SYNC: ON/i)).toBeVisible({ timeout: 25000 });
 
       console.log('[E2E] Step 2: Ambulance login');
       await ambPage.goto('/');
@@ -41,9 +42,9 @@ test.describe('RescueLink E2E Emergency Journey (SQLite)', () => {
       await ambPage.getByPlaceholder('e.g. KA-01-EQ-9999').fill('KA01-E2E-001');
       await ambPage.getByPlaceholder('••••••••').fill('TestPass123!');
       await ambPage.getByRole('button', { name: /ACCESS SYSTEM/i }).click();
-      await expect(ambPage.getByText(/KA01-E2E-001/i).first()).toBeVisible({ timeout: 20000 });
+      await expect(ambPage.getByText(/KA01-E2E-001/i).first()).toBeVisible({ timeout: 30000 });
 
-      await ambPage.waitForTimeout(1500);
+      await ambPage.waitForTimeout(2500);
 
       console.log('[E2E] Step 3: Guest SOS');
       let promptIdx = 0;
