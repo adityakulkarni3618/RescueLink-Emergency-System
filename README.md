@@ -65,17 +65,23 @@ graph TD
 - 🧹 **Automatic Session Auto-Purge & Storage Isolation**: Session handling isolated to `sessionStorage` with on-mount auto-purging of legacy tokens to ensure clean state isolation across reloads.
 - 🚑 **Real DB Indian Vehicle & Unit Preservation**: Native persistence and full API visibility for user-registered Indian vehicle numbers (including `MH12` regional vehicle formats) in the PostgreSQL database without synthetic filtering.
 - 📜 **Emergency Corridor Schema Synchronization**: Migration scripts (`012_fix_emergency_corridor_enum.sql`) ensuring strict database enum type safety for corridor state machines and dynamic alternate route options.
-- 🧪 **Full End-to-End Emergency Journey Validation & System Proof**: Automated 21-stage E2E test suite (`backend/tests/e2eEmergencyJourney.test.js` / scenario `E2E-EMERGENCY-001`) validating complete lifecycle coordination from patient SOS to hospital admission, SBAR clinical handover sign-off, atomic bed reservation, 9-stage green corridor progression, RBAC enforcement, failure matrix, and 3-incident multi-tenant isolation.
+- 🧪 **Backend Unit/Integration + Multi-Browser Playwright E2E Suite**: Automated backend Jest suite (**25 suites, 123 tests**) alongside multi-browser **Playwright SQLite E2E** verification ([`e2e/tests/emergency-journey.spec.js`](e2e/tests/emergency-journey.spec.js)) exercising Guest SOS → Ambulance Dispatch → Hospital Accept → Status/Vitals updates, plus CI checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (Jest + coverage, React build, Playwright E2E, Gitleaks, `npm audit`, Docker image verification).
+- 📈 **Observability & Measured Load Benchmarks**: Token-protected Prometheus `/metrics` endpoint (`prom-client` gauges/histograms for active sockets, active incidents, dispatch latency, and provider status), optional Sentry DSN error tracking (`@sentry/node`), and local REST + 50-socket concurrent benchmarks documented in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+- 📖 **OpenAPI 3.0.3 API Specification**: Complete route documentation across all Express route modules served at `/api/docs` (production-gated) and exported to [`docs/openapi.json`](docs/openapi.json).
+- 🌐 **Multilingual SOS, Patient Portal, CPR Guide & Voice Input (`en` / `hi` / `mr`)**: Localized English, Hindi, and Marathi patient workflows across web (`react-i18next`) and mobile (`i18next` + `LanguageSwitcher`), including Web Speech API SOS voice notes (`en-IN`, `hi-IN`, `mr-IN`). *(Marathi/Hindi translations carry `[needs native review]` pending native clinical review.)*
+- 📲 **Expo SDK 57 Mobile Release & Honest `GPSProvider` Telemetry**: Clean TypeScript build (`npx tsc --noEmit`), EAS `preview` Android APK profile ([`RescueLinkMobile/eas.json`](RescueLinkMobile/eas.json)), and background geolocation with explicit permission UX and `LIVE` / `STALE` / `UNAVAILABLE` states (zero coordinate fabrication).
+- 🛡️ **Strict Production Mode & CSP Hardening**: JWT verification on all socket registration handlers (`register-ambulance`, `register-hospital`, `register-admin`, `register-user`), strict `APP_MODE=pilot|production` gating returning `503 UNAVAILABLE` for unconfigured Razorpay/Daily.co/ABDM/WhatsApp providers, and hardened `nginx.conf` Content Security Policy.
 
 ---
 
 ## 3. Tech Stack
 
-- **Backend**: Node.js, Express, Socket.io, Sequelize ORM, PostgreSQL / SQLite, Gzip Compression.
-- **Frontend**: React.js, Leaflet, Mapbox GL, Recharts, Custom Glassmorphism UI System.
-- **Database**: PostgreSQL (system of record), SQLite (automatic local fallback), Redis (session & token blacklists).
-- **Security**: AES-256-GCM application-layer encryption, TOTP Multi-factor authentication, DPDP Act 2023 dynamic consent control.
-- **Deployments**: Docker, docker-compose, Vercel (Frontend), Render (Backend Node API).
+- **Backend**: Node.js, Express, Socket.io, Sequelize ORM, PostgreSQL / SQLite, Gzip Compression, Swagger / OpenAPI 3.0.3, `prom-client`, `@sentry/node`.
+- **Frontend**: React.js, `react-i18next`, Leaflet, Mapbox GL, Recharts, Custom Glassmorphism UI System, Playwright (E2E).
+- **Mobile**: React Native, Expo SDK 57, EAS Build, `i18next`, `expo-location` & `expo-task-manager`.
+- **Database**: PostgreSQL (system of record), SQLite (automatic local/CI fallback), Redis (session & token blacklists).
+- **Security**: AES-256-GCM application-layer encryption, TOTP Multi-factor authentication, DPDP Act 2023 dynamic consent control, Gitleaks secret scanning.
+- **Deployments & CI**: Docker, `docker-compose`, GitHub Actions CI, Vercel (Frontend), Render (Backend Node API).
 
 ---
 
@@ -88,21 +94,27 @@ All new development work, bug fixes, and feature additions follow a strict git b
 
 ---
 
-## 5. Compliance and Operational Index
+## 5. Compliance, Engineering & Pitch Documentation Index
 
-RescueLink is built from the ground up for healthcare compliance audits:
+RescueLink documentation covers compliance, reliability benchmarks, APIs, and pilot readiness:
 - **Database Schema**: [SCHEMA.md](SCHEMA.md)
 - **Security Hardening & Threat Model**: [SECURITY.md](SECURITY.md)
 - **Production Deployments**: [DEPLOYMENT.md](DEPLOYMENT.md)
 - **Data Erasure & Purge Specifications**: [DATA_HANDLING.md](DATA_HANDLING.md)
 - **DPDP Act 2023 Compliance**: [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
-- **ABDM Sandbox Integration Guide**: [ABDM_INTEGRATION.md](docs/ABDM_INTEGRATION.md)
+- **ABDM Sandbox Integration Guide**: [docs/ABDM_INTEGRATION.md](docs/ABDM_INTEGRATION.md)
+- **OpenAPI 3.0.3 Spec Export**: [docs/openapi.json](docs/openapi.json) (`/api/docs`)
+- **Testing & Coverage Baseline**: [docs/TESTING.md](docs/TESTING.md)
+- **Performance & Load Benchmarks**: [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+- **Mobile EAS Release & GPS Guide**: [RescueLinkMobile/README.md](RescueLinkMobile/README.md)
+- **Pitch One-Pager**: [docs/PITCH_ONEPAGER.md](docs/PITCH_ONEPAGER.md)
+- **90-Second Demo Script**: [docs/DEMO_SCRIPT_90S.md](docs/DEMO_SCRIPT_90S.md)
 - **Technical Summary & Pilot Proposal**: [TECHNICAL_SUMMARY.md](TECHNICAL_SUMMARY.md)
 - **Real-Time Architecture Specs**: [REALTIME_ARCHITECTURE.md](REALTIME_ARCHITECTURE.md)
 - **Enterprise Roadmap**: [RescueLink_Enterprise_Roadmap.md](RescueLink_Enterprise_Roadmap.md)
 - **Backend Production Readiness**: [BACKEND_PRODUCTION_READINESS.md](BACKEND_PRODUCTION_READINESS.md)
 - **Bandwidth & Render Readiness**: [RENDER_BANDWIDTH_READINESS_REPORT.md](RENDER_BANDWIDTH_READINESS_REPORT.md) / [BANDWIDTH_AUDIT_REPORT.md](BANDWIDTH_AUDIT_REPORT.md)
-- **Incident Response Manual**: [RUNBOOK.md](RUNBOOK.md)
+- **Incident Response & Observability Runbook**: [RUNBOOK.md](RUNBOOK.md)
 - **Interactive Demo Script & Guide**: [DEMO_GUIDE.md](DEMO_GUIDE.md)
 - **Real vs Simulated Integrations Matrix**: [REAL_INTEGRATIONS.md](REAL_INTEGRATIONS.md)
 - **Municipal Pilot Readiness Assessment**: [PILOT_READINESS.md](PILOT_READINESS.md)
@@ -126,11 +138,27 @@ npm install
 npm test
 ```
 
-### Frontend Verification & Build
+### Frontend Verification, Locale Check & Build
 ```bash
 cd frontend
 npm install
+CI=true npx react-scripts test --watchAll=false
 npm run build
+```
+
+### End-to-End Browser Suite (Playwright + SQLite)
+```bash
+cd e2e
+npm install
+npx playwright test --reporter=list
+```
+
+### Mobile Companion Typecheck (`RescueLinkMobile`)
+```bash
+cd RescueLinkMobile
+npm install
+npx tsc --noEmit
+npx expo-doctor
 ```
 
 ---
