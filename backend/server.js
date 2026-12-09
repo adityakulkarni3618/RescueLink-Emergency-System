@@ -536,7 +536,14 @@ app.get('/api/patient/lookup/:nationalId', authenticateToken, async (req, res) =
 
   let foundPatient = null;
   try {
-    const allDbPatients = await PatientModel.findAll();
+    const whereClause = {};
+    if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role)) {
+      if (!req.user.hospital_id) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
+      whereClause.hospital_id = req.user.hospital_id;
+    } else if (req.user.role === 'patient') {
+      whereClause.id = req.user.id;
+    }
+    const allDbPatients = await PatientModel.findAll({ where: whereClause });
     for (const p of allDbPatients) {
       const normalizedNationalId = (p.abha_number || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       const normalizedLocalId = p.id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
@@ -706,7 +713,7 @@ app.post('/api/ai/predictive-hospital', async (req, res) => {
   }
 });
 
-app.get('/api/audit/blockchain-explorer', async (req, res) => {
+app.get('/api/audit/blockchain-explorer', verifyToken(['city_admin']), async (req, res) => {
   try {
     const { AuditLog } = require('./utils/db');
     const logs = await AuditLog.findAll({
@@ -1309,7 +1316,12 @@ app.get('/api/patients', authenticateToken, async (req, res) => {
   try {
     const whereClause = {};
     if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role)) {
+      if (!req.user.hospital_id) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
       whereClause.hospital_id = req.user.hospital_id;
+    } else if (req.user.role === 'patient') {
+      whereClause.id = req.user.id;
+    } else if (req.user.role !== 'city_admin') {
+      return res.status(403).json({ error: 'Forbidden: Insufficient permissions' });
     }
     const list = await PatientModel.findAll({
       where: whereClause,
@@ -1342,7 +1354,14 @@ app.get('/api/patients/:id', authenticateToken, async (req, res) => {
   try {
     const whereClause = { id: req.params.id };
     if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role)) {
+      if (!req.user.hospital_id) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
       whereClause.hospital_id = req.user.hospital_id;
+    } else if (req.user.role === 'patient') {
+      if (String(req.params.id) !== String(req.user.id)) {
+        return res.status(403).json({ error: 'Access denied: Cannot access another patient record' });
+      }
+    } else if (req.user.role !== 'city_admin') {
+      return res.status(403).json({ error: 'Forbidden: Insufficient permissions' });
     }
     const patient = await PatientModel.findOne({ where: whereClause });
     if (!patient) return res.status(404).json({ error: 'Patient not found' });
@@ -3813,13 +3832,32 @@ app.get('/api/marketplace/ambulances', (req, res) => {
 
 // ─── LIVE TELEMETRY COMMAND LINK ACTIVE REQUESTS ──────────────────────────────
 app.get('/api/analytics/live-telemetry', authenticateToken, (req, res) => {
-  res.json({ activeRequests });
+  if (req.user.role === 'city_admin') {
+    return res.json({ activeRequests });
+  }
+  const filtered = {};
+  for (const [reqId, r] of Object.entries(activeRequests)) {
+    if (!r) continue;
+    if (['hospital_admin', 'doctor'].includes(req.user.role) && req.user.hospital_id && String(r.hospitalId) === String(req.user.hospital_id)) {
+      filtered[reqId] = r;
+    } else if (req.user.role === 'paramedic' && (String(r.ambulanceId) === String(req.user.id) || String(r.ambulanceUnitId) === String(req.user.email))) {
+      filtered[reqId] = r;
+    } else if (req.user.role === 'patient' && String(r.patientId || r.userId) === String(req.user.id)) {
+      filtered[reqId] = r;
+    }
+  }
+  return res.json({ activeRequests: filtered });
 });
 
 // ─── PREDICTIVE EMERGENCY HOTSPOT ANALYTICS ──────────────────────────────────
-app.get('/api/analytics/hotspots', authenticateToken, async (req, res) => {
+app.get('/api/analytics/hotspots', verifyToken(['city_admin', 'hospital_admin', 'doctor', 'paramedic']), async (req, res) => {
   try {
-    const missions = await Incident.findAll({ limit: 100 });
+    const whereClause = {};
+    if (['hospital_admin', 'doctor', 'paramedic'].includes(req.user.role)) {
+      if (!req.user.hospital_id) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
+      whereClause.hospital_id = req.user.hospital_id;
+    }
+    const missions = await Incident.findAll({ where: whereClause, limit: 100 });
     const hotspots = [];
     const types = ['Cardiac Emergency', 'Trauma/Accident', 'Stroke', 'Respiratory Distress', 'Diabetic Crisis'];
     missions.forEach(m => {

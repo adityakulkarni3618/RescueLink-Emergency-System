@@ -4,15 +4,20 @@ const pmjayService = require('../utils/pmjay');
 const { verifyToken } = require('../middleware/auth');
 const { InsuranceClaim, AuditLog } = require('../utils/db');
 const { logAudit } = require('../utils/auditLogger');
+const { canAccessHospital } = require('../utils/rbac');
 
 /**
  * @route POST /api/insurance/pre-approve
  * @desc Verify PMJAY/insurance eligibility and trigger auto-approval
  */
-router.post('/pre-approve', verifyToken(), async (req, res) => {
+router.post('/pre-approve', verifyToken(['doctor', 'hospital_admin', 'city_admin', 'paramedic']), async (req, res) => {
   const { patientName, condition, estimatedCost, hospitalId, abdmAbhaId, icd10Code, policyNumber } = req.body;
   if (!patientName || !condition || estimatedCost === undefined) {
     return res.status(400).json({ error: 'Patient name, condition, and estimated cost are required' });
+  }
+  const targetHospitalId = hospitalId || req.user.hospital_id || null;
+  if (hospitalId && req.user.role !== 'city_admin' && !canAccessHospital(req.user, hospitalId)) {
+    return res.status(403).json({ error: 'Access denied: Cannot file pre-authorization for another hospital' });
   }
 
   try {
@@ -20,7 +25,7 @@ router.post('/pre-approve', verifyToken(), async (req, res) => {
       patientName,
       condition,
       estimatedCost,
-      hospitalId
+      targetHospitalId
     );
 
     // Save claim record in database
@@ -33,7 +38,7 @@ router.post('/pre-approve', verifyToken(), async (req, res) => {
       emergency_condition: condition,
       estimated_cost: parseFloat(estimatedCost),
       approved_amount: preAuthResult.approvedAmount || parseFloat(estimatedCost),
-      hospital_id: hospitalId || null,
+      hospital_id: targetHospitalId,
       status: preAuthResult.status || 'APPROVED'
     });
 
@@ -61,9 +66,17 @@ router.post('/pre-approve', verifyToken(), async (req, res) => {
  * @route GET /api/insurance/claims
  * @desc Fetch past pre-authorization claim records
  */
-router.get('/claims', verifyToken(), async (req, res) => {
+router.get('/claims', verifyToken(['doctor', 'hospital_admin', 'city_admin']), async (req, res) => {
   try {
+    const whereClause = {};
+    if (req.user.role !== 'city_admin') {
+      if (!req.user.hospital_id) {
+        return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
+      }
+      whereClause.hospital_id = req.user.hospital_id;
+    }
     const claims = await InsuranceClaim.findAll({
+      where: whereClause,
       order: [['createdAt', 'DESC']],
       limit: 50
     });

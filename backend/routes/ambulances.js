@@ -3,6 +3,7 @@ const router = express.Router();
 const { Ambulance, AuditLog } = require('../utils/db');
 const { verifyToken } = require('../middleware/auth');
 const bcrypt = require('bcryptjs');
+const { canAccessAmbulance, sanitizeEntity } = require('../utils/rbac');
 
 async function findAmbulanceByPkOrUser(idOrUuid) {
   if (!idOrUuid) return null;
@@ -70,7 +71,7 @@ router.get('/', async (req, res) => {
       if (!a || !a.vehicleNo) return false;
       const vNo = String(a.vehicleNo).toUpperCase();
       return !SEED_AMBULANCE_PREFIXES.some(pfx => vNo.startsWith(pfx.toUpperCase()));
-    });
+    }).map(sanitizeEntity);
 
     return res.json(list);
   } catch (err) {
@@ -122,7 +123,7 @@ router.post('/register', async (req, res) => {
  * @route PUT /api/ambulances/:id/settings
  * @desc Update ambulance settings (driver profile, availability, capability)
  */
-router.put('/:id/settings', async (req, res) => {
+router.put('/:id/settings', verifyToken(['paramedic', 'ambulance', 'hospital_admin', 'city_admin']), async (req, res) => {
   const { 
     driverName, type, contactInfo, is_active, vehicleNo, hospitalId, 
     equipmentChecklist, crewMembers, licenseNumber, licenseExpiry, 
@@ -132,6 +133,9 @@ router.put('/:id/settings', async (req, res) => {
     const amb = await findAmbulanceByPkOrUser(req.params.id);
     if (!amb) {
       return res.status(404).json({ error: 'Ambulance not found' });
+    }
+    if (!canAccessAmbulance(req.user, amb)) {
+      return res.status(403).json({ error: 'Access denied: Cannot modify another ambulance unit' });
     }
 
     const oldVehicleNo = amb.vehicleNo;
@@ -166,7 +170,7 @@ router.put('/:id/settings', async (req, res) => {
       await assocUser.save();
     }
 
-    return res.json(amb);
+    return res.json(sanitizeEntity(amb));
   } catch (err) {
     console.error('[AMBULANCES API] Settings update error:', err.message);
     return res.status(500).json({ error: 'Failed to update settings' });
@@ -177,7 +181,7 @@ router.put('/:id/settings', async (req, res) => {
  * @route PUT /api/ambulances/:id/push-subscription
  * @desc Store Web Push subscription for ambulance entity
  */
-router.put('/:id/push-subscription', async (req, res) => {
+router.put('/:id/push-subscription', verifyToken(['paramedic', 'ambulance', 'city_admin']), async (req, res) => {
   const { subscription } = req.body;
   if (!subscription) {
     return res.status(400).json({ error: 'Push subscription object is required' });
@@ -186,6 +190,9 @@ router.put('/:id/push-subscription', async (req, res) => {
     const amb = await findAmbulanceByPkOrUser(req.params.id);
     if (!amb) {
       return res.status(404).json({ error: 'Ambulance not found' });
+    }
+    if (!canAccessAmbulance(req.user, amb)) {
+      return res.status(403).json({ error: 'Access denied: Cannot update push subscription for another ambulance' });
     }
     amb.push_subscription = typeof subscription === 'string' ? subscription : JSON.stringify(subscription);
     await amb.save();
@@ -237,18 +244,23 @@ router.delete('/:id', verifyToken(['city_admin']), async (req, res) => {
  * @route POST /api/ambulances/:id/change-password
  * @desc Change the login password for an ambulance unit (self or city_admin)
  */
-router.post('/:id/change-password', async (req, res) => {
+router.post('/:id/change-password', verifyToken(['paramedic', 'ambulance', 'city_admin']), async (req, res) => {
   try {
-    const amb = await Ambulance.findByPk(req.params.id);
+    const amb = await findAmbulanceByPkOrUser(req.params.id);
     if (!amb) return res.status(404).json({ error: 'Ambulance not found' });
+    if (!canAccessAmbulance(req.user, amb)) {
+      return res.status(403).json({ error: 'Access denied: Cannot change password for another ambulance' });
+    }
 
     const { currentPassword, newPassword } = req.body;
     if (!newPassword || newPassword.length < 6) {
       return res.status(400).json({ error: 'New password must be at least 6 characters' });
     }
 
-    // Verify current password
-    if (currentPassword) {
+    if (req.user.role !== 'city_admin') {
+      if (!currentPassword) {
+        return res.status(400).json({ error: 'Current password is required' });
+      }
       const valid = await bcrypt.compare(currentPassword, amb.password);
       if (!valid) return res.status(401).json({ error: 'Current password is incorrect' });
     }
@@ -339,7 +351,7 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Ambulance not found' });
     }
     // Return plain JSON so all snake_case fields (equipment_checklist, crew_members, etc.) are included
-    return res.json(amb.toJSON ? amb.toJSON() : amb);
+    return res.json(sanitizeEntity(amb));
   } catch (err) {
     console.error('[AMBULANCES API] Fetch single error:', err.message);
     return res.status(500).json({ error: 'Failed to fetch ambulance' });
