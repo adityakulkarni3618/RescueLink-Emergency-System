@@ -1318,7 +1318,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           <div className="feature-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 16 }}>
             {[
               { icon: '🧠', label: 'AI COPILOT', sublabel: 'Analyze symptoms', color: '#00c8ff', action: () => routeTo('ai-copilot') },
-              { icon: '❤️', label: t('cpr.mobileCprGuide'), sublabel: 'Life-saving mode', color: '#ff4444', action: () => routeTo('cpr') },
+              { icon: '❤️', label: t('sos.mobileCprGuide'), sublabel: 'Life-saving mode', color: '#ff4444', action: () => routeTo('cpr') },
               { icon: '🩸', label: 'BLOOD NET', sublabel: 'Find blood banks', color: '#ff4444', action: () => routeTo('blood-network') },
               { icon: '🚑', label: 'MARKETPLACE', sublabel: 'Book ambulance', color: '#ffb800', action: () => routeTo('marketplace') },
               { icon: '🧍', label: t('portal.tabs.overview'), sublabel: 'My Medical File', color: '#00c8ff', action: () => routeTo('health-portal') },
