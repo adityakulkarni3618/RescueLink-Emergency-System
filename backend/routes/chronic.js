@@ -4,6 +4,7 @@ const { ChronicLog, Patient, VitalsHistory } = require('../utils/db');
 const { verifyToken } = require('../middleware/auth');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { logAudit } = require('../utils/auditLogger');
+const { canAccessPatient } = require('../utils/rbac');
 
 // Initialize Gemini API if key is present
 const geminiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_KEY;
@@ -96,6 +97,9 @@ router.post('/logs', verifyToken(), async (req, res) => {
     if (!patient) {
       return res.status(404).json({ error: 'Patient not found' });
     }
+    if (!canAccessPatient(req.user, patient)) {
+      return res.status(403).json({ error: 'Access denied: Cannot log chronic metrics for another tenant patient' });
+    }
 
     const log = await ChronicLog.create({
       patient_id,
@@ -122,6 +126,14 @@ router.get('/logs/:patientId', verifyToken(), async (req, res) => {
   const { patientId } = req.params;
 
   try {
+    const patient = await Patient.findByPk(patientId);
+    if (!patient) {
+      return res.status(404).json({ error: 'Patient not found' });
+    }
+    if (!canAccessPatient(req.user, patient)) {
+      return res.status(403).json({ error: 'Access denied: Cannot read chronic logs for another tenant patient' });
+    }
+
     const logs = await ChronicLog.findAll({
       where: { patient_id: patientId },
       order: [['timestamp', 'DESC']],
@@ -146,6 +158,9 @@ router.post('/predict-risk/:patientId', verifyToken(), async (req, res) => {
     const patient = await Patient.findByPk(patientId);
     if (!patient) {
       return res.status(404).json({ error: 'Patient not found' });
+    }
+    if (!canAccessPatient(req.user, patient)) {
+      return res.status(403).json({ error: 'Access denied: Cannot analyze risk for another tenant patient' });
     }
 
     const logs = await ChronicLog.findAll({

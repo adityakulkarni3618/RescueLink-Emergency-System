@@ -7,7 +7,7 @@ const { verifyToken, requireRole } = require('../middleware/auth');
  * @route GET /api/admin/pending-verifications
  * @desc Get list of all pending ambulance and hospital registration requests for War Room verification
  */
-router.get('/pending-verifications', verifyToken(), async (req, res) => {
+router.get('/pending-verifications', verifyToken(['city_admin']), async (req, res) => {
   try {
     let pendingAmbulances = [];
     try {
@@ -60,7 +60,7 @@ router.get('/pending-verifications', verifyToken(), async (req, res) => {
  * @route POST /api/admin/approve-unit
  * @desc Approve a pending ambulance or hospital registration request
  */
-router.post('/approve-unit', verifyToken(), async (req, res) => {
+router.post('/approve-unit', verifyToken(['city_admin']), async (req, res) => {
   const { unitId, unitType } = req.body;
   if (!unitId || !unitType) {
     return res.status(400).json({ error: 'unitId and unitType (ambulance|hospital) are required' });
@@ -138,7 +138,7 @@ router.post('/approve-unit', verifyToken(), async (req, res) => {
  * @route POST /api/admin/reject-unit
  * @desc Reject a pending ambulance or hospital registration request
  */
-router.post('/reject-unit', verifyToken(), async (req, res) => {
+router.post('/reject-unit', verifyToken(['city_admin']), async (req, res) => {
   const { unitId, unitType, reason } = req.body;
   if (!unitId || !unitType) {
     return res.status(400).json({ error: 'unitId and unitType are required' });

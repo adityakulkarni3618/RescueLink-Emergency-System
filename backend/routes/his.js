@@ -76,6 +76,10 @@ router.post('/discharge/:incidentId', verifyToken(['doctor', 'hospital_admin']),
   if (!summary) return res.status(400).json({ error: 'Discharge summary text is required' });
 
   try {
+    const incident = await Incident.findOne({ where: { id: incidentId, hospital_id: req.user.hospital_id } });
+    if (!incident) {
+      return res.status(404).json({ error: 'Incident not found at your hospital' });
+    }
     const hisBridge = new HISBridge(req.user.hospital_id);
     const upload = await hisBridge.uploadDischargeSummary(incidentId, summary);
     return res.json(upload);

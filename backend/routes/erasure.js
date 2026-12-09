@@ -4,6 +4,7 @@ const { PendingErasure, Patient, Incident, VitalsHistory, Consent, AuditLog } = 
 const { verifyToken } = require('../middleware/auth');
 const Joi = require('joi');
 const { validate } = require('../middleware/validate');
+const { canAccessPatient } = require('../utils/rbac');
 
 const requestSchema = Joi.object({
   patient_id: Joi.string().required(),
@@ -26,6 +27,9 @@ router.post('/request', verifyToken(), validate(requestSchema), async (req, res)
     const patient = await Patient.findByPk(patient_id);
     if (!patient) {
       return res.status(404).json({ error: 'Patient not found' });
+    }
+    if (!canAccessPatient(req.user, patient)) {
+      return res.status(403).json({ error: 'Access denied: Cannot request erasure for another tenant patient' });
     }
 
     const pending = await PendingErasure.create({
@@ -60,6 +64,17 @@ router.get('/pending', verifyToken(['city_admin', 'hospital_admin']), async (req
     const pendings = await PendingErasure.findAll({
       where: { status: 'PENDING' }
     });
+    if (req.user.role === 'hospital_admin') {
+      if (!req.user.hospital_id) return res.json([]);
+      const scoped = [];
+      for (const reqItem of pendings) {
+        const patient = await Patient.findByPk(reqItem.patient_id);
+        if (patient && canAccessPatient(req.user, patient)) {
+          scoped.push(reqItem);
+        }
+      }
+      return res.json(scoped);
+    }
     return res.json(pendings);
   } catch (err) {
     console.error('[ERASURE API] Fetch pending error:', err.message);
@@ -83,6 +98,13 @@ router.post('/review/:id', verifyToken(['city_admin', 'hospital_admin']), valida
 
     if (request.status !== 'PENDING') {
       return res.status(400).json({ error: 'Request has already been reviewed' });
+    }
+
+    if (req.user.role === 'hospital_admin') {
+      const patient = await Patient.findByPk(request.patient_id);
+      if (!patient || !canAccessPatient(req.user, patient)) {
+        return res.status(403).json({ error: 'Access denied: Erasure request belongs to another hospital' });
+      }
     }
 
     request.status = status;

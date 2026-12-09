@@ -8,7 +8,7 @@ const { Op } = require('sequelize');
  * @route GET /api/analytics
  * @desc General dashboard statistics, response times, and incident ledger
  */
-router.get('/', verifyToken(), async (req, res) => {
+router.get('/', verifyToken(['city_admin', 'hospital_admin', 'doctor', 'paramedic']), async (req, res) => {
   try {
     const whereClause = {};
     if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role)) {
@@ -87,7 +87,7 @@ router.get('/', verifyToken(), async (req, res) => {
  * @route GET /api/analytics/heatmap
  * @desc Get geolocation coordinates of active/past incidents for mapping
  */
-router.get('/heatmap', verifyToken(), async (req, res) => {
+router.get('/heatmap', verifyToken(['city_admin', 'hospital_admin', 'doctor', 'paramedic']), async (req, res) => {
   try {
     const whereClause = {
       pickup_lat: { [Op.ne]: null }
@@ -120,7 +120,7 @@ router.get('/heatmap', verifyToken(), async (req, res) => {
  * @route GET /api/analytics/occupancy
  * @desc Get bed/ICU occupancy rates across all hospital tenants
  */
-router.get('/occupancy', verifyToken(), async (req, res) => {
+router.get('/occupancy', verifyToken(['city_admin', 'hospital_admin', 'doctor', 'paramedic']), async (req, res) => {
   try {
     const whereClause = { is_active: true };
     if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role)) {

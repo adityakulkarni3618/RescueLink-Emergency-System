@@ -3,6 +3,7 @@ const router = express.Router();
 const { Hospital, AuditLog } = require('../utils/db');
 const { verifyToken } = require('../middleware/auth');
 const cache = require('../utils/cache');
+const { canAccessHospital, sanitizeEntity } = require('../utils/rbac');
 
 const ALL_HOSPITALS_CACHE_KEY = 'hospitals:all';
 
@@ -29,7 +30,7 @@ router.get('/', async (req, res) => {
     plainHospitals = plainHospitals.filter(h => {
       if (!h || !h.id) return false;
       return !LEGACY_SEED_IDS.includes(h.id);
-    });
+    }).map(sanitizeEntity);
 
     return res.json(plainHospitals);
   } catch (err) {
@@ -42,7 +43,7 @@ router.get('/', async (req, res) => {
  * @route GET /api/hospitals/purge-demo-entities
  * @desc Purge historical demo/seeded entities from database
  */
-router.get('/purge-demo-entities', async (req, res) => {
+router.get('/purge-demo-entities', verifyToken(['city_admin']), async (req, res) => {
   try {
     const { Ambulance } = require('../utils/db');
     const { Op } = require('sequelize');
@@ -94,7 +95,7 @@ router.get('/all', verifyToken(['city_admin']), async (req, res) => {
     const hospitals = await Hospital.findAll({
       order: [['createdAt', 'DESC']]
     });
-    return res.json(hospitals);
+    return res.json((hospitals || []).map(sanitizeEntity));
   } catch (err) {
     console.error('[HOSPITALS API] Fetch all hospitals error:', err.message);
     return res.status(500).json({ error: 'Failed to fetch all hospitals' });
@@ -110,7 +111,7 @@ router.get('/:id', async (req, res) => {
   try {
     const cached = await cache.get(cacheKey);
     if (cached) {
-      return res.json(cached);
+      return res.json(sanitizeEntity(cached));
     }
 
     const hospital = await Hospital.findByPk(req.params.id);
@@ -118,7 +119,7 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Hospital not found' });
     }
 
-    const hospitalData = hospital.toJSON ? hospital.toJSON() : hospital;
+    const hospitalData = sanitizeEntity(hospital);
     await cache.set(cacheKey, hospitalData, 60); // Cache for 60 seconds
     return res.json(hospitalData);
   } catch (err) {
@@ -241,7 +242,10 @@ router.put('/:id', verifyToken(['hospital_admin', 'city_admin']), async (req, re
  * @route PUT /api/hospitals/:id/push-subscription
  * @desc Store Web Push subscription for hospital entity
  */
-router.put('/:id/push-subscription', async (req, res) => {
+router.put('/:id/push-subscription', verifyToken(['hospital_admin', 'doctor', 'city_admin']), async (req, res) => {
+  if (!canAccessHospital(req.user, req.params.id)) {
+    return res.status(403).json({ error: 'Access denied: Cannot update push subscription for another hospital' });
+  }
   const { subscription } = req.body;
   if (!subscription) {
     return res.status(400).json({ error: 'Push subscription object is required' });
@@ -417,6 +421,9 @@ router.post('/register', async (req, res) => {
  * @desc Get all doctors associated with the hospital
  */
 router.get('/:id/doctors', verifyToken(['hospital_admin', 'doctor', 'city_admin']), async (req, res) => {
+  if (!canAccessHospital(req.user, req.params.id)) {
+    return res.status(403).json({ error: 'Access denied: Cannot view doctors of another hospital' });
+  }
   try {
     const { User } = require('../utils/db');
     const doctors = await User.findAll({
@@ -434,7 +441,10 @@ router.get('/:id/doctors', verifyToken(['hospital_admin', 'doctor', 'city_admin'
  * @route POST /api/hospitals/:id/doctors
  * @desc Add/register a new doctor to the hospital
  */
-router.post('/:id/doctors', verifyToken(['hospital_admin']), async (req, res) => {
+router.post('/:id/doctors', verifyToken(['hospital_admin', 'city_admin']), async (req, res) => {
+  if (!canAccessHospital(req.user, req.params.id)) {
+    return res.status(403).json({ error: 'Access denied: Cannot add doctors to another hospital' });
+  }
   const { name, email, password, specialty, mobile } = req.body;
   if (!name || !email || !password) {
     return res.status(400).json({ error: 'Name, email, and password are required' });
@@ -487,7 +497,13 @@ router.post('/:id/doctors', verifyToken(['hospital_admin']), async (req, res) =>
  * @route PUT /api/hospitals/:id/doctors/:doctorId
  * @desc Update a doctor's shift/duty status
  */
-router.put('/:id/doctors/:doctorId', verifyToken(['hospital_admin', 'doctor']), async (req, res) => {
+router.put('/:id/doctors/:doctorId', verifyToken(['hospital_admin', 'doctor', 'city_admin']), async (req, res) => {
+  if (!canAccessHospital(req.user, req.params.id)) {
+    return res.status(403).json({ error: 'Access denied: Cannot update doctors of another hospital' });
+  }
+  if (req.user.role === 'doctor' && String(req.user.id) !== String(req.params.doctorId)) {
+    return res.status(403).json({ error: 'Access denied: Doctors can only update their own duty status' });
+  }
   const { isOnDuty, doctorStatus } = req.body;
 
   try {
@@ -523,6 +539,9 @@ router.put('/:id/doctors/:doctorId', verifyToken(['hospital_admin', 'doctor']), 
  * @desc Get bed tracking layouts for a hospital
  */
 router.get('/:id/beds', verifyToken(['hospital_admin', 'doctor', 'city_admin']), async (req, res) => {
+  if (!canAccessHospital(req.user, req.params.id)) {
+    return res.status(403).json({ error: 'Access denied: Cannot view bed layout of another hospital' });
+  }
   try {
     const hospital = await Hospital.findByPk(req.params.id);
     if (!hospital) {
@@ -557,7 +576,10 @@ router.get('/:id/beds', verifyToken(['hospital_admin', 'doctor', 'city_admin']),
  * @route PUT /api/hospitals/:id/beds
  * @desc Update bed tracking layouts for a hospital
  */
-router.put('/:id/beds', verifyToken(['hospital_admin', 'doctor']), async (req, res) => {
+router.put('/:id/beds', verifyToken(['hospital_admin', 'doctor', 'city_admin']), async (req, res) => {
+  if (!canAccessHospital(req.user, req.params.id)) {
+    return res.status(403).json({ error: 'Access denied: Cannot update bed layout of another hospital' });
+  }
   const { beds } = req.body;
   if (!Array.isArray(beds)) {
     return res.status(400).json({ error: 'Beds must be an array' });

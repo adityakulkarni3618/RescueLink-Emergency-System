@@ -4,6 +4,7 @@ const QRCode = require('qrcode');
 const { verifyToken } = require('../middleware/auth');
 const { Patient, AuditLog } = require('../utils/db');
 const { logAudit } = require('../utils/auditLogger');
+const { canAccessPatient } = require('../utils/rbac');
 
 /**
  * @route POST /api/passport/generate
@@ -15,6 +16,13 @@ router.post('/generate', verifyToken(), async (req, res) => {
 
   try {
     const patient = await Patient.findByPk(targetId);
+    if (patient) {
+      if (!canAccessPatient(req.user, patient)) {
+        return res.status(403).json({ error: 'Access denied: Cannot generate QR passport for another tenant patient' });
+      }
+    } else if (String(targetId) !== String(req.user.id) && req.user.role !== 'city_admin') {
+      return res.status(403).json({ error: 'Access denied: Cannot generate QR passport for another user' });
+    }
     
     // Construct emergency payload
     const emergencyPayload = {
