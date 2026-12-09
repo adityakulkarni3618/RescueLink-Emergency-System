@@ -182,12 +182,12 @@ RescueLink enforces explicit data-provenance badges (`LIVE`, `SIMULATED`, `ESTIM
 
 ## 8. Screenshots
 
-> Placeholders are prepared under [`docs/screenshots/`](docs/screenshots/README.md) — add captured PNGs to populate the previews below.
+> Web dashboard captures generated via `cd e2e && npm run screenshots` against a local seeded SQLite backend (`dark-sky-breeze` theme). Mobile device capture (`docs/screenshots/mobile-app.png`) is pending physical Android test recording.
 
-| View | Expected Asset | Description |
+| View | Preview / Asset | Description |
 |---|---|---|
-| **Control Room War Room** | `docs/screenshots/war-room.png` | Live map, incident queue, corridor readiness & alternate route panel |
-| **Ambulance Paramedic Streamer** | `docs/screenshots/ambulance-streamer.png` | Real-time vitals stream, NEWS2 score, SBAR handover & GPS telemetry |
-| **Hospital ER Dashboard** | `docs/screenshots/hospital-dashboard.png` | Incoming patient alert, atomic bed reservation & trauma prep controls |
-| **Patient Guest SOS & QR Passport** | `docs/screenshots/patient-sos.png` | One-tap SOS dispatch, ABHA/medical profile & offline QR health passport |
-| **RescueLinkMobile Companion** | `docs/screenshots/mobile-app.png` | React Native paramedic/driver/patient tracking views |
+| **Control Room War Room** | ![Control Room War Room](docs/screenshots/war-room.png) | Live map, incident ledger, fleet status & analytics panel |
+| **Ambulance Paramedic Streamer** | ![Ambulance Paramedic Streamer](docs/screenshots/ambulance-streamer.png) | Real-time vitals stream, NEWS2 score & waveform classifier |
+| **Hospital ER Dashboard** | ![Hospital ER Dashboard](docs/screenshots/hospital-dashboard.png) | Live vitals charts, tracking map, trauma checklist & directives |
+| **Patient Guest SOS & Tracker** | ![Patient Guest SOS](docs/screenshots/patient-sos.png) | One-tap SOS dispatch, multilingual switcher & live ambulance tracking |
+| **RescueLinkMobile Companion** | `docs/screenshots/mobile-app.png` *(pending physical device capture)* | React Native paramedic/driver/patient tracking views |
