@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "playwright test"
+    "test": "playwright test",
+    "screenshots": "node capture-screenshots.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.0"
