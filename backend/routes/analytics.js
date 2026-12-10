@@ -30,52 +30,56 @@ router.get('/', verifyToken(['city_admin', 'hospital_admin', 'doctor', 'paramedi
       ]
     });
 
-    const mockIncidents = incidents.map(inc => {
-      const responseMinutes = Math.round(4 + Math.random() * 10); // realistic 4-14 min range
+    const recentIncidents = incidents.map(inc => {
       const t = new Date(inc.createdAt);
+      const durationMin = inc.started_at && inc.completed_at
+        ? Math.max(1, Math.round((new Date(inc.completed_at) - new Date(inc.started_at)) / 60000))
+        : null;
       return {
         id: inc.id,
-        type: inc.notes ? inc.notes.slice(0, 30) : 'Emergency Response',
+        type: inc.notes ? inc.notes.slice(0, 40) : 'Emergency Response',
         time: `${t.getHours().toString().padStart(2, '0')}:${t.getMinutes().toString().padStart(2, '0')}`,
         outcome: inc.status === 'completed' ? 'Stabilised' : inc.status === 'cancelled' ? 'Cancelled' : 'Active',
-        response: `${responseMinutes} min`,
+        response: durationMin ? `${durationMin} min` : 'In progress',
         hospital: inc.hospital ? inc.hospital.name : 'Unassigned'
       };
     });
 
-    // Generate realistic hourly response-time chart (last 12 hours)
+    // Build truthful hourly trend from real incident records over the last 12 hours
     const hourlyData = [];
     const now = new Date();
     for (let h = 11; h >= 0; h--) {
-      const hour = new Date(now.getTime() - h * 3600000);
-      const label = `${hour.getHours().toString().padStart(2, '0')}:00`;
-      const hourNum = hour.getHours();
-      const isBusy = hourNum >= 8 && hourNum <= 22;
-      const incidentCount = isBusy ? Math.floor(1 + Math.random() * 4) : Math.floor(Math.random() * 2);
-      const avgResponse = isBusy
-        ? (hourNum >= 17 && hourNum <= 19 ? 10 + Math.random() * 8 : 4 + Math.random() * 6)
-        : 3 + Math.random() * 4;
+      const bucketStart = new Date(now.getTime() - h * 3600000);
+      bucketStart.setMinutes(0, 0, 0);
+      const bucketEnd = new Date(bucketStart.getTime() + 3600000);
+      const label = `${bucketStart.getHours().toString().padStart(2, '0')}:00`;
+
+      const bucketIncidents = incidents.filter(inc => {
+        const created = new Date(inc.createdAt);
+        return created >= bucketStart && created < bucketEnd;
+      });
+      const durations = bucketIncidents
+        .filter(inc => inc.started_at && inc.completed_at)
+        .map(inc => Math.max(1, (new Date(inc.completed_at) - new Date(inc.started_at)) / 60000));
+      const avgResponse = durations.length > 0
+        ? parseFloat((durations.reduce((sum, d) => sum + d, 0) / durations.length).toFixed(1))
+        : 0;
 
       hourlyData.push({
         time: label,
-        incidents: incidentCount,
-        avgResponseTimeMin: parseFloat(avgResponse.toFixed(1))
+        incidents: bucketIncidents.length,
+        avgResponseTimeMin: avgResponse
       });
     }
 
     return res.json({
-      totalMissions: totalMissions || 24, // Fallback defaults for visual wow
-      completedMissions: completedMissions || 18,
-      cancelledMissions: cancelledMissions || 2,
-      activeMissions: activeMissions || 4,
-      successRate: totalMissions > 0 ? Math.round((completedMissions / totalMissions) * 100) : 85,
+      totalMissions: totalMissions || 0,
+      completedMissions: completedMissions || 0,
+      cancelledMissions: cancelledMissions || 0,
+      activeMissions: activeMissions || 0,
+      successRate: totalMissions > 0 ? Math.round((completedMissions / totalMissions) * 100) : 0,
       responseData: hourlyData,
-      mockIncidents: mockIncidents.length > 0 ? mockIncidents : [
-        { id: 'REQ-1092', type: 'Severe Chest Pain', time: '12:45', outcome: 'Stabilised', response: '8 min', hospital: 'Metro General' },
-        { id: 'REQ-1093', type: 'Unconscious Patient', time: '12:30', outcome: 'Stabilised', response: '5 min', hospital: 'City Cardiac Care' },
-        { id: 'REQ-1094', type: 'Motorcycle Collision', time: '12:15', outcome: 'Active', response: '11 min', hospital: 'General Hospital' },
-        { id: 'REQ-1095', type: 'Choking Infant', time: '11:50', outcome: 'Stabilised', response: '4 min', hospital: 'Pediatric Center' }
-      ]
+      mockIncidents: recentIncidents
     });
   } catch (err) {
     console.error('[ANALYTICS API] Error generating analytics:', err.message);

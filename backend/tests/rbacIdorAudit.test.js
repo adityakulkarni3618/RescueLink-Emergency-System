@@ -239,7 +239,9 @@ describe('RBAC & Cross-Tenant IDOR Security Audit', () => {
     it('GET /api/hospitals and /api/ambulances never leak password or totp_secret', async () => {
       const hRes = await request(app).get('/api/hospitals');
       expect(hRes.statusCode).toBe(200);
-      expect(hRes.body.length).toBeGreaterThanOrEqual(2);
+      expect(hRes.body.length).toBeGreaterThanOrEqual(1);
+      expect(hRes.body.some(h => h.id === hospA.id)).toBe(true);
+      expect(hRes.body.some(h => h.id === hospB.id)).toBe(false);
       hRes.body.forEach((h) => {
         expect(h).not.toHaveProperty('password');
         expect(h).not.toHaveProperty('totp_secret');
@@ -253,6 +255,8 @@ describe('RBAC & Cross-Tenant IDOR Security Audit', () => {
 
       const aRes = await request(app).get('/api/ambulances');
       expect(aRes.statusCode).toBe(200);
+      expect(aRes.body.some(a => a.id === ambA.id)).toBe(true);
+      expect(aRes.body.some(a => a.id === ambB.id)).toBe(false);
       aRes.body.forEach((a) => {
         expect(a).not.toHaveProperty('password');
         expect(a).not.toHaveProperty('totp_secret');

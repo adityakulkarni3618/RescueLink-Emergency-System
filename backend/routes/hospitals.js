@@ -23,14 +23,16 @@ router.get('/', async (req, res) => {
       hospitals = [];
     }
 
-    let plainHospitals = hospitals.map(h => typeof h.toJSON === 'function' ? h.toJSON() : h);
-    
-    // Filter out legacy static seed IDs if present, return all real registered hospitals
     const LEGACY_SEED_IDS = ['hosp_default_1', 'hosp_default_2', 'hosp_default_3', 'hosp-1', 'hosp-2', 'hosp-3', 'hosp-4'];
-    plainHospitals = plainHospitals.filter(h => {
-      if (!h || !h.id) return false;
-      return !LEGACY_SEED_IDS.includes(h.id);
-    }).map(sanitizeEntity);
+    const plainHospitals = hospitals
+      .map(h => (typeof h.toJSON === 'function' ? h.toJSON() : h))
+      .filter(h => {
+        if (!h || !h.id) return false;
+        if (LEGACY_SEED_IDS.includes(h.id)) return false;
+        const verifiedStatus = String(h.verification_status || '').toUpperCase();
+        return (h.is_active === true || h.is_active === 1) && ['APPROVED', 'VERIFIED'].includes(verifiedStatus);
+      })
+      .map(sanitizeEntity);
 
     return res.json(plainHospitals);
   } catch (err) {
@@ -388,9 +390,24 @@ router.post('/:id/change-password', verifyToken(['hospital_admin', 'city_admin']
  * @desc Public/Manual registration portal for hospitals
  */
 router.post('/register', async (req, res) => {
-  const { name, city, state, lat, lng, contact_number, total_beds, icu_beds, ventilators } = req.body;
+  const { name, city, state, lat, lng, contact_number, total_beds, icu_beds, ventilators, address } = req.body;
   if (!name) {
     return res.status(400).json({ error: 'Hospital name is required' });
+  }
+
+  let parsedLat = parseFloat(lat);
+  let parsedLng = parseFloat(lng);
+  if ((!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) && address) {
+    const { geocodeAddress } = require('../utils/geocoder');
+    const coords = await geocodeAddress(address);
+    if (coords) {
+      parsedLat = coords.lat;
+      parsedLng = coords.lng;
+    }
+  }
+
+  if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng) || (parsedLat === 0 && parsedLng === 0)) {
+    return res.status(400).json({ error: 'Valid hospital physical coordinates (lat, lng or address) are required' });
   }
 
   try {
@@ -398,13 +415,15 @@ router.post('/register', async (req, res) => {
       name,
       city,
       state,
-      lat: lat || 12.9716,
-      lng: lng || 77.5946,
+      address: address || null,
+      lat: parsedLat,
+      lng: parsedLng,
       contact_number,
       total_beds: total_beds || 50,
       icu_beds: icu_beds || 10,
       ventilators: ventilators || 5,
-      is_active: false
+      is_active: false,
+      verification_status: 'PENDING'
     });
 
     await cache.del(ALL_HOSPITALS_CACHE_KEY);

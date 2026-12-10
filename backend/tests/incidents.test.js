@@ -28,7 +28,9 @@ const mockHospital = {
   name: 'Metro Cardiac Center',
   total_beds: 100,
   icu_beds: 10,
-  ventilators: 5
+  ventilators: 5,
+  is_active: true,
+  verification_status: 'APPROVED'
 };
 
 const mockPatient = {

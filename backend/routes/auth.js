@@ -168,10 +168,61 @@ router.post('/login', validate(loginBody), async (req, res) => {
       isMfaFullySetup = true;
     }
 
-    const isActive = isAmbulanceTableLogin ? ambulanceUnit.is_active : isHospitalTableLogin ? hospitalUnit.is_active : user.is_active;
-    if (isActive === false) {
-      console.log(`[AUTH] Login blocked: Account pending approval for ${loginIdentifier}`);
-      return res.status(403).json({ error: 'PENDING_APPROVAL: Account registration is pending administrative approval.' });
+    const entityStatus = isAmbulanceTableLogin
+      ? ambulanceUnit.verification_status
+      : isHospitalTableLogin
+        ? hospitalUnit.verification_status
+        : null;
+
+    let linkedUnitStatus = entityStatus;
+    let linkedUnitInactive = false;
+
+    if (!isAmbulanceTableLogin && !isHospitalTableLogin && user) {
+      try {
+        const { Ambulance, Hospital } = require('../utils/db');
+        if (['hospital_admin', 'doctor'].includes(user.role) && user.hospital_id && typeof Hospital?.findByPk === 'function') {
+          const linkedHospital = await Hospital.findByPk(user.hospital_id);
+          if (linkedHospital) {
+            if (linkedHospital.is_active === false || ['PENDING', 'REJECTED'].includes(linkedHospital.verification_status)) {
+              linkedUnitInactive = true;
+              linkedUnitStatus = linkedHospital.verification_status || 'PENDING';
+            }
+          }
+        } else if (user.role === 'paramedic' && typeof Ambulance?.findAll === 'function') {
+          const userEmailPrefix = String(user.email || '').split('@')[0].toLowerCase();
+          const allAmbs = await Ambulance.findAll();
+          const linkedAmb = Array.isArray(allAmbs) ? allAmbs.find(a =>
+            a && a.vehicleNo && a.vehicleNo.replace(/[\s\-]+/g, '').toLowerCase() === userEmailPrefix
+          ) : null;
+          if (linkedAmb && (linkedAmb.is_active === false || ['PENDING', 'REJECTED'].includes(linkedAmb.verification_status))) {
+            linkedUnitInactive = true;
+            linkedUnitStatus = linkedAmb.verification_status || 'PENDING';
+          }
+        }
+      } catch (linkErr) {
+        console.warn('[AUTH WARNING] Linked unit approval check skipped:', linkErr.message);
+      }
+    }
+
+    const isActive = isAmbulanceTableLogin
+      ? ambulanceUnit.is_active
+      : isHospitalTableLogin
+        ? hospitalUnit.is_active
+        : user.is_active;
+
+    const effectiveBlockedStatus = ['PENDING', 'REJECTED'].includes(entityStatus)
+      ? entityStatus
+      : linkedUnitStatus;
+
+    if (isActive === false || linkedUnitInactive || ['PENDING', 'REJECTED'].includes(effectiveBlockedStatus)) {
+      const statusLabel = effectiveBlockedStatus === 'REJECTED' ? 'REJECTED' : 'PENDING';
+      console.log(`[AUTH] Login blocked (${statusLabel}) for ${loginIdentifier}`);
+      return res.status(403).json({
+        verificationStatus: statusLabel,
+        error: statusLabel === 'REJECTED'
+          ? 'REGISTRATION_REJECTED: Your registration was rejected by War Room Administration.'
+          : 'PENDING_APPROVAL: Account registration is pending War Room administrative verification.'
+      });
     }
 
     // Enforce MFA setup check for roles requiring MFA (doctor, admin, paramedic, hospital)
@@ -907,8 +958,32 @@ router.post('/register-ambulance', async (req, res) => {
     const twoFactor = require('../utils/twoFactor');
     const setupData = await twoFactor.generateSecret(vehicleNo, normalizedEmail);
 
-    const ambLat = parseFloat(latitude || lat) || 12.9716;
-    const ambLng = parseFloat(longitude || lng) || 77.5946;
+    let ambLat = parseFloat(latitude !== undefined ? latitude : lat);
+    let ambLng = parseFloat(longitude !== undefined ? longitude : lng);
+
+    if ((!Number.isFinite(ambLat) || !Number.isFinite(ambLng)) && (req.body.address || stationName || station_name)) {
+      const { geocodeAddress } = require('../utils/geocoder');
+      const coords = await geocodeAddress(req.body.address || stationName || station_name);
+      if (coords) {
+        ambLat = coords.lat;
+        ambLng = coords.lng;
+      }
+    }
+
+    const isPlaceholderCoords =
+      !Number.isFinite(ambLat) ||
+      !Number.isFinite(ambLng) ||
+      ambLat < -90 || ambLat > 90 ||
+      ambLng < -180 || ambLng > 180 ||
+      (ambLat === 0 && ambLng === 0) ||
+      (ambLat === 12.9716 && ambLng === 77.5946) ||
+      (ambLat === 16.5062 && ambLng === 80.6480);
+
+    if (isPlaceholderCoords) {
+      return res.status(400).json({
+        error: 'Ambulance registration requires a real base station location (valid latitude and longitude or geocodable address).'
+      });
+    }
 
     await Ambulance.create({
       vehicleNo,
@@ -917,11 +992,11 @@ router.post('/register-ambulance', async (req, res) => {
       type: type || 'BLS',
       password: passwordHash,
       totp_secret: setupData.secret,
-      is_active: true,
-      verification_status: 'APPROVED',
+      is_active: false,
+      verification_status: 'PENDING',
       latitude: ambLat,
       longitude: ambLng,
-      station_name: stationName || station_name || 'Central Station',
+      station_name: stationName || station_name || req.body.address || 'Base Station',
       hospital_id: hospitalId || null,
       equipment_checklist: JSON.stringify(equipmentChecklist || []),
       crew_members: JSON.stringify(crewMembers || []),
@@ -931,21 +1006,31 @@ router.post('/register-ambulance', async (req, res) => {
       oxygen_capacity_liters: parseInt(oxygenCapacityLiters) || 0
     });
 
-    await User.create({
+    const createdDriverUser = await User.create({
       name: driverName,
       email: normalizedEmail,
       password: passwordHash,
       role: 'paramedic',
       mobile: contactInfo,
+      lat: ambLat,
+      lng: ambLng,
       totp_secret: setupData.secret,
-      is_active: true
+      is_active: false
     });
+
+    const setupToken = jwt.sign(
+      { id: createdDriverUser.id, isAmbulance: false, requiresMfaSetup: true },
+      JWT_SECRET,
+      { expiresIn: '15m' }
+    );
 
     return res.json({
       success: true,
+      status: 'PENDING_APPROVAL',
       qrCode: setupData.qr_code_base64,
       tempSecret: setupData.secret,
-      message: 'Ambulance registered. Scan the QR code to set up Two-Factor Authentication.'
+      setupToken,
+      message: 'Ambulance registration submitted. Scan QR to finish 2FA setup; War Room Admin approval is required before dispatch activation.'
     });
   } catch (err) {
     console.error('[AUTH ERROR] register-ambulance failed:', err);
@@ -1017,10 +1102,17 @@ router.post('/register-patient', async (req, res) => {
       consent_to_share_data: consentToShareData || false
     });
 
+    const setupToken = jwt.sign(
+      { id: newPatient.id, isAmbulance: false, requiresMfaSetup: true },
+      JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+
     return res.json({
       success: true,
       qrCode: setupData.qr_code_base64,
       tempSecret: setupData.secret,
+      setupToken,
       message: 'Patient registered successfully. Scan the QR code to set up Two-Factor Authentication.'
     });
   } catch (err) {
@@ -1042,18 +1134,21 @@ router.post('/register-hospital', async (req, res) => {
   let finalLat = parseFloat(lat);
   let finalLng = parseFloat(lng);
 
-  if (address) {
+  if ((!Number.isFinite(finalLat) || !Number.isFinite(finalLng)) && address) {
     const { geocodeAddress } = require('../utils/geocoder');
     const coords = await geocodeAddress(address);
     if (coords) {
       finalLat = coords.lat;
       finalLng = coords.lng;
     } else {
-      return res.status(400).json({ error: 'Failed to geocode physical address. Please enter a valid address.' });
+      return res.status(400).json({ error: 'Failed to geocode physical address. Please enter a valid address or explicit latitude/longitude.' });
     }
   }
 
-  const isPlaceholder = !finalLat || !finalLng || 
+  const isPlaceholder = !Number.isFinite(finalLat) || !Number.isFinite(finalLng) ||
+                        finalLat < -90 || finalLat > 90 ||
+                        finalLng < -180 || finalLng > 180 ||
+                        (finalLat === 0 && finalLng === 0) ||
                         (finalLat === 12.9716 && finalLng === 77.5946) ||
                         (finalLat === 16.5062 && finalLng === 80.6480) ||
                         (finalLat === 18.5204 && finalLng === 73.8567);
@@ -1104,8 +1199,8 @@ router.post('/register-hospital', async (req, res) => {
       total_beds: parseInt(totalBeds) || 50,
       icu_beds: parseInt(icuBeds) || 5,
       ventilators: parseInt(ventilators) || 2,
-      is_active: true,
-      verification_status: 'APPROVED',
+      is_active: false,
+      verification_status: 'PENDING',
       license_number: licenseNumber || null,
       departments: JSON.stringify(departments || []),
       bay_capacity: parseInt(bayCapacity) || 5,
@@ -1113,7 +1208,7 @@ router.post('/register-hospital', async (req, res) => {
       accreditation_id: accreditationId || null
     });
 
-    await User.create({
+    const createdHospAdmin = await User.create({
       name: `${name} Administrator`,
       email: finalAdminEmail,
       password: passwordHash,
@@ -1121,7 +1216,7 @@ router.post('/register-hospital', async (req, res) => {
       mobile: contactInfo,
       hospital_id: newHospital.id,
       totp_secret: setupData.secret,
-      is_active: true,
+      is_active: false,
       city: req.body.city || null,
       lat: finalLat,
       lng: finalLng
@@ -1133,11 +1228,19 @@ router.post('/register-hospital', async (req, res) => {
       console.error('[AUTH WARNING] Failed to invalidate hospitals cache:', cacheErr.message);
     }
 
+    const setupToken = jwt.sign(
+      { id: createdHospAdmin.id, isAmbulance: false, requiresMfaSetup: true },
+      JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+
     return res.json({
       success: true,
+      status: 'PENDING_APPROVAL',
       qrCode: setupData.qr_code_base64,
       tempSecret: setupData.secret,
-      message: 'Hospital registered. Scan the QR code to set up Two-Factor Authentication.'
+      setupToken,
+      message: 'Hospital registration submitted. Scan QR to complete 2FA setup; War Room Admin verification is required before activation.'
     });
   } catch (err) {
     console.error('[AUTH ERROR] register-hospital failed:', err);

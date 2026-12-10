@@ -3810,24 +3810,68 @@ app.post('/api/insurance/pre-approve', authenticateToken, async (req, res) => {
 });
 
 // ─── AMBULANCE MARKETPLACE ENDPOINTS ─────────────────────────────────────────────
-app.get('/api/marketplace/ambulances', (req, res) => {
-  const { lat, lng } = req.query;
-  const baseLat = parseFloat(lat) || 12.9716;
-  const baseLng = parseFloat(lng) || 77.5946;
-  const marketplace = [
-    { id: 'MP-ALS-001', name: 'MedFleet ALS Unit', provider: 'MedFleet Pvt Ltd', type: 'Advanced Life Support', rating: 4.9, trips: 2340, pricePerKm: 45, basePrice: 500, responseTime: 4, contact: '+91-9876543210', lat: baseLat + 0.008, lng: baseLng + 0.006, available: true, features: ['Cardiac Monitor', 'Ventilator', 'Defibrillator', 'Paramedic'] },
-    { id: 'MP-BLS-001', name: 'ZoneCare BLS', provider: 'ZoneCare Medical', type: 'Basic Life Support', rating: 4.7, trips: 1820, pricePerKm: 30, basePrice: 350, responseTime: 6, contact: '+91-9876543211', lat: baseLat - 0.005, lng: baseLng + 0.009, available: true, features: ['First Aid', 'Oxygen', 'EMT Certified'] },
-    { id: 'MP-ALS-002', name: 'CityRescue ALS', provider: 'CityRescue Corp', type: 'Advanced Life Support', rating: 4.8, trips: 3100, pricePerKm: 50, basePrice: 600, responseTime: 5, contact: '+91-9876543212', lat: baseLat + 0.003, lng: baseLng - 0.007, available: true, features: ['PICU', 'Neonatal', 'Ventilator', 'ICU Nurse'] },
-    { id: 'MP-NGO-001', name: 'LifeSave NGO Ambulance', provider: 'LifeSave Foundation', type: 'Basic Life Support', rating: 4.6, trips: 890, pricePerKm: 15, basePrice: 100, responseTime: 10, contact: '+91-9876543213', lat: baseLat - 0.009, lng: baseLng - 0.004, available: true, features: ['Free for BPL', 'Basic First Aid', 'EMT'] },
-    { id: 'MP-AIR-001', name: 'AirMed Helicopter', provider: 'AirMed Services', type: 'Air Ambulance', rating: 5.0, trips: 450, pricePerKm: 200, basePrice: 15000, responseTime: 12, contact: '+91-9876543214', lat: baseLat + 0.015, lng: baseLng + 0.012, available: true, features: ['ICU in Air', 'Doctor', 'Ventilator', 'Fast'] },
-    { id: 'MP-BLS-002', name: 'QuickAid BLS', provider: 'QuickAid Medical', type: 'Basic Life Support', rating: 4.5, trips: 1200, pricePerKm: 28, basePrice: 300, responseTime: 7, contact: '+91-9876543215', lat: baseLat + 0.006, lng: baseLng - 0.011, available: false, features: ['Oxygen', 'Stretcher', 'EMT Certified'] },
-  ];
-  const liveMerged = marketplace.map(m => {
-    const liveMatch = Object.values({ ...ambulances, ...virtualAmbulances }).find(a => a.unitId === m.id);
-    if (liveMatch) return { ...m, available: liveMatch.available, lat: liveMatch.location?.lat || m.lat, lng: liveMatch.location?.lng || m.lng };
-    return m;
-  });
-  res.json(liveMerged);
+app.get('/api/marketplace/ambulances', async (req, res) => {
+  try {
+    const { lat, lng, radiusKm } = req.query;
+    const baseLat = parseFloat(lat);
+    const baseLng = parseFloat(lng);
+    const hasOrigin = Number.isFinite(baseLat) && Number.isFinite(baseLng);
+    const maxRadiusKm = Number.isFinite(parseFloat(radiusKm)) ? parseFloat(radiusKm) : null;
+
+    const dbRecords = await Ambulance.findAll({
+      where: {
+        is_active: true,
+        verification_status: { [Op.in]: ['APPROVED', 'VERIFIED'] }
+      },
+      order: [['createdAt', 'DESC']]
+    });
+
+    const livePool = Object.values({ ...ambulances, ...virtualAmbulances });
+    const units = (dbRecords || [])
+      .filter(a => a && a.vehicleNo)
+      .map(a => {
+        const plain = typeof a.toJSON === 'function' ? a.toJSON() : a;
+        const liveMatch = livePool.find(
+          l => String(l.unitId || '').toLowerCase() === String(plain.vehicleNo || '').toLowerCase() || String(l.id) === String(plain.id)
+        );
+        const unitLat = liveMatch?.location?.lat ?? plain.latitude;
+        const unitLng = liveMatch?.location?.lng ?? plain.longitude;
+        if (!Number.isFinite(unitLat) || !Number.isFinite(unitLng)) return null;
+
+        const distKm = hasOrigin ? calculateDistanceKm(baseLat, baseLng, unitLat, unitLng) : null;
+        if (hasOrigin && maxRadiusKm !== null && distKm > maxRadiusKm) return null;
+
+        let checklist = [];
+        try {
+          checklist = typeof plain.equipment_checklist === 'string' ? JSON.parse(plain.equipment_checklist) : (plain.equipment_checklist || []);
+        } catch (e) {}
+
+        return {
+          id: plain.id,
+          unitId: plain.vehicleNo,
+          name: `${plain.vehicleNo} (${plain.type || 'BLS'})`,
+          provider: plain.station_name || plain.driverName || 'Registered Fleet Unit',
+          driverName: plain.driverName,
+          type: plain.type || 'BLS',
+          contact: plain.contactInfo || '',
+          lat: unitLat,
+          lng: unitLng,
+          distanceKm: distKm !== null ? parseFloat(distKm.toFixed(2)) : null,
+          responseTime: distKm !== null ? Math.max(1, Math.round((distKm / 40) * 60)) : null,
+          available: liveMatch ? liveMatch.available !== false : true,
+          online: Boolean(liveMatch),
+          verification_status: plain.verification_status,
+          features: Array.isArray(checklist) && checklist.length > 0 ? checklist : [plain.type || 'BLS', 'Registered Crew']
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+
+    return res.json(units);
+  } catch (err) {
+    console.error('[MARKETPLACE ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to load verified ambulance marketplace' });
+  }
 });
 
 // ─── LIVE TELEMETRY COMMAND LINK ACTIVE REQUESTS ──────────────────────────────
