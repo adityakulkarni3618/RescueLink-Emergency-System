@@ -152,6 +152,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
   const [locationMethod, setLocationMethod] = useState('detecting...');
   const [searchQuery, setSearchQuery] = useState('');
   const [manualCenter, setManualCenter] = useState(null);
+  const [dispatchStatusMsg, setDispatchStatusMsg] = useState('');
+  const [nearbyHospitals20km, setNearbyHospitals20km] = useState([]);
 
   const [pendingConsentRequest, setPendingConsentRequest] = useState(null);
   const [isSOSRequestSending, setIsSOSRequestSending] = useState(false);
@@ -822,6 +824,44 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       }
     });
 
+    socket.on('ambulance-unassigned', (data) => {
+      const targetReqId = data?.reqId;
+      if (!targetReqId || targetReqId === currentReqId) {
+        setAssignedAmbulanceId(null);
+        setLiveAmbulanceLoc(null);
+        setRoutePath(null);
+        setIsAmbulanceArrived(false);
+        setEtaSeconds(null);
+        setRequestStatus('searching');
+        setDispatchStatusMsg(data?.reason || 'Previous ambulance cancelled — automatically reassigning nearest unit within 10 km...');
+        localStorage.removeItem('user_assignedAmbulanceId');
+        showAlert(data?.reason || '⚠️ Assigned ambulance cancelled. Automatically searching for the next nearest verified unit within 10 km...');
+      }
+      if (targetReqId) {
+        setMissions(prev => {
+          const m = prev[targetReqId];
+          if (!m) return prev;
+          return {
+            ...prev,
+            [targetReqId]: { ...m, status: 'searching', ambulanceSocket: null, unitId: null, routePath: null }
+          };
+        });
+      }
+    });
+
+    socket.on('dispatch-status-update', (data) => {
+      if (data && data.message) {
+        setDispatchStatusMsg(data.message);
+      }
+    });
+
+    socket.on('hospital:recommendations-updated', (data) => {
+      const list = data?.hospitals || data?.top;
+      if (Array.isArray(list)) {
+        setNearbyHospitals20km(list);
+      }
+    });
+
     socket.on('mission-completed', (data) => {
       const compReqId = data?.reqId;
       console.log(`[MISSION] Completion received for ${compReqId}.`);
@@ -842,11 +882,14 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           setAssignedAmbulanceId(null);
           setIsAmbulanceArrived(false);
           setLiveAmbulanceLoc(null);
+          setRoutePath(null);
           setAssignedHospitalId(null);
           setAssignedHospitalInfo(null);
+          setDispatchStatusMsg('');
           setEtaSeconds(null);
           setSosMode(false);
           localStorage.removeItem('user_currentReqId');
+          localStorage.removeItem('user_assignedAmbulanceId');
       }
     });
 
@@ -864,6 +907,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       socket.off('hospitals-update');
       socket.off('traffic-incidents-update');
       socket.off('ambulance-request-response');
+      socket.off('ambulance-unassigned');
+      socket.off('dispatch-status-update');
+      socket.off('hospital:recommendations-updated');
       socket.off('location-update');
       socket.off('ambulance-arrived');
       socket.off('request-acknowledged');
@@ -957,18 +1003,21 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
 
     if (dbAmbulances && dbAmbulances.length > 0) {
       dbAmbulances.forEach((amb, index) => {
+        const verifiedStatus = String(amb.verification_status || '').toUpperCase();
+        if (amb.is_active === false || (verifiedStatus && !['APPROVED', 'VERIFIED'].includes(verifiedStatus))) return;
         const id = amb.id || `AMB-${index}`;
         const ambLat = parseFloat(amb.latitude || amb.lat);
         const ambLng = parseFloat(amb.longitude || amb.lng);
-        const hasValidCoords = !isNaN(ambLat) && !isNaN(ambLng);
+        const hasValidCoords = !isNaN(ambLat) && !isNaN(ambLng) && !(ambLat === 0 && ambLng === 0);
+        if (!hasValidCoords) return;
         map.set(id, {
           id,
           driverName: amb.driverName || amb.name || `Driver ${amb.vehicleNo || ''}`,
           available: amb.is_active !== false,
-          lat: hasValidCoords ? ambLat : (userLocation ? userLocation.lat : 18.5204),
-          lng: hasValidCoords ? ambLng : (userLocation ? userLocation.lng : 73.8567),
-          location: hasValidCoords ? { lat: ambLat, lng: ambLng } : (userLocation ? userLocation : { lat: 18.5204, lng: 73.8567 }),
-          pos: hasValidCoords ? { lat: ambLat, lng: ambLng } : (userLocation ? userLocation : { lat: 18.5204, lng: 73.8567 }),
+          lat: ambLat,
+          lng: ambLng,
+          location: { lat: ambLat, lng: ambLng },
+          pos: { lat: ambLat, lng: ambLng },
           vehicleNo: amb.vehicleNo || 'EMS Unit',
           type: amb.type === 'ALS' ? 'Advanced Life Support' : 'Basic Life Support',
           contactInfo: amb.contactInfo
@@ -1025,16 +1074,16 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       Object.values(hospitals).forEach(h => {
         const hLat = parseFloat(h.lat || h.latitude || h.location?.lat);
         const hLng = parseFloat(h.lng || h.longitude || h.location?.lng);
-        const hasValidCoords = !isNaN(hLat) && !isNaN(hLng);
+        const hasValidCoords = !isNaN(hLat) && !isNaN(hLng) && !(hLat === 0 && hLng === 0);
         const targetId = h.id || h.hospitalId;
-        if (targetId) {
+        if (targetId && (hasValidCoords || formatted[targetId])) {
           formatted[targetId] = {
             ...(formatted[targetId] || {}),
             ...h,
             id: targetId,
-            lat: hasValidCoords ? hLat : (formatted[targetId]?.lat || 18.5204),
-            lng: hasValidCoords ? hLng : (formatted[targetId]?.lng || 73.8567),
-            location: hasValidCoords ? { lat: hLat, lng: hLng } : (formatted[targetId]?.location || { lat: 18.5204, lng: 73.8567 })
+            lat: hasValidCoords ? hLat : formatted[targetId]?.lat,
+            lng: hasValidCoords ? hLng : formatted[targetId]?.lng,
+            location: hasValidCoords ? { lat: hLat, lng: hLng } : formatted[targetId]?.location
           };
         }
       });
@@ -1044,13 +1093,22 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
 
   const topAmbs = getAmbulanceDataList()
     .map(([id, a]) => {
-      // If ambulance has no location, assume it's at the local city center for demo visibility
-      const ambLoc = a.location || userLocation || { lat: 12.9716, lng: 77.5946 };
+      const ambLoc = a.location || (a.lat && a.lng ? { lat: a.lat, lng: a.lng } : null);
+      if (!ambLoc || !userLocation) return null;
       return { id, ...a, distance: calcDist(userLocation, ambLoc) };
     })
-    .filter(a => a.available)
+    .filter(a => a && a.available && a.distance <= 10)
     .sort((a, b) => a.distance - b.distance)
-    .slice(0, 10); // Increase visibility to 10 units
+    .slice(0, 10);
+
+  const hospitalsWithin20Km = Object.values(getHospitalsData())
+    .map(h => {
+      const hLoc = h.location || (h.lat && h.lng ? { lat: h.lat, lng: h.lng } : null);
+      if (!hLoc || !userLocation) return null;
+      return { ...h, distanceKm: Number(calcDist(userLocation, hLoc).toFixed(2)) };
+    })
+    .filter(h => h && h.distanceKm <= 20)
+    .sort((a, b) => a.distanceKm - b.distanceKm);
 
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: '#050a1e', color: '#e0eaff', fontFamily: "'Rajdhani', sans-serif" }}>
@@ -1242,6 +1300,50 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
                   </div>
                 </div>
               </button>
+
+              {/* === PICKUP LOCATION (AUTO GPS + SKIPPABLE MANUAL ENTRY) === */}
+              <div style={{
+                background: 'rgba(10, 22, 48, 0.7)',
+                border: '1px solid rgba(0, 255, 136, 0.2)',
+                borderRadius: 10,
+                padding: 10,
+                marginBottom: 12
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <span style={{ fontSize: 10, fontFamily: "'Orbitron'", color: '#00ff88', fontWeight: 700 }}>
+                    📍 PICKUP LOCATION ({locationMethod})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={recenterLiveLocation}
+                    style={{ background: 'rgba(0,255,136,0.12)', border: '1px solid rgba(0,255,136,0.4)', borderRadius: 4, color: '#00ff88', fontSize: 9, padding: '2px 6px', cursor: 'pointer', fontFamily: "'Share Tech Mono'" }}
+                  >
+                    AUTO GPS
+                  </button>
+                </div>
+                <div style={{ fontSize: 11, color: '#a0c8ff', fontFamily: "'Share Tech Mono'", marginBottom: 6 }}>
+                  {userLocation ? `${userLocation.lat.toFixed(5)}, ${userLocation.lng.toFixed(5)}` : 'Fetching current GPS...'}
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleManualSearch()}
+                    placeholder="Optional manual area/landmark (skip to use GPS)..."
+                    style={{
+                      flex: 1, background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(0,200,255,0.2)',
+                      borderRadius: 5, color: '#e0eaff', fontSize: 11, padding: '6px 8px'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleManualSearch}
+                    style={{ background: 'rgba(0,200,255,0.15)', border: '1px solid #00c8ff', borderRadius: 5, color: '#00c8ff', fontSize: 10, padding: '0 8px', cursor: 'pointer', fontFamily: "'Orbitron'" }}
+                  >
+                    SET
+                  </button>
+                </div>
+              </div>
 
               {/* === MULTILINGUAL SOS NOTES & WEB SPEECH API VOICE INPUT === */}
               <div style={{
@@ -1646,9 +1748,14 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           </div>
 
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <h3 style={{ color: '#00c8ff', fontSize: 13, marginTop: 10, fontFamily: "'Orbitron'" }}>NEARBY DISPATCH UNITS</h3>
+            <h3 style={{ color: '#00c8ff', fontSize: 13, marginTop: 10, fontFamily: "'Orbitron'" }}>VERIFIED UNITS WITHIN 10 KM ({topAmbs.length})</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {topAmbs.length === 0 && <div style={{ color: '#888', fontSize: 12 }}>Waiting for GPS...</div>}
+              {!userLocation && <div style={{ color: '#888', fontSize: 12 }}>Waiting for GPS...</div>}
+              {userLocation && topAmbs.length === 0 && (
+                <div style={{ color: '#ffb800', fontSize: 12, padding: 10, borderRadius: 8, background: 'rgba(255,184,0,0.06)', border: '1px solid rgba(255,184,0,0.2)' }}>
+                  No verified ambulances available within 10 km right now.
+                </div>
+              )}
               {topAmbs.map(amb => (
                 <div key={amb.id} style={{ 
                   background: assignedAmbulanceId === amb.id ? 'rgba(0,255,136,0.1)' : 'rgba(255,255,255,0.03)', 
@@ -1657,7 +1764,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
                 }}>
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 'bold' }}>{amb.vehicleNo ? `${amb.vehicleNo} (${amb.driverName})` : (amb.driverName || amb.name)}</div>
-                    <div style={{ fontSize: 10, color: '#00c8ff', fontFamily: "'Orbitron'" }}>AVAILABLE</div>
+                    <div style={{ fontSize: 10, color: '#00c8ff', fontFamily: "'Orbitron'" }}>AVAILABLE • {amb.distance.toFixed(2)} KM</div>
                   </div>
                   {requestStatus === 'idle' && (
                     <button 
@@ -1672,6 +1779,21 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
                   )}
                 </div>
               ))}
+            </div>
+
+            <h3 style={{ color: '#00ff88', fontSize: 12, marginTop: 6, fontFamily: "'Orbitron'" }}>
+              VERIFIED HOSPITALS WITHIN 20 KM ({(nearbyHospitals20km.length > 0 ? nearbyHospitals20km : hospitalsWithin20Km).length})
+            </h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {(nearbyHospitals20km.length > 0 ? nearbyHospitals20km : hospitalsWithin20Km).slice(0, 5).map(h => (
+                <div key={h.hospitalId || h.id} style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(0,255,136,0.04)', border: '1px solid rgba(0,255,136,0.18)', display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                  <span style={{ color: '#e0f7fc', fontWeight: 600 }}>{h.name}</span>
+                  <span style={{ color: '#00ff88', fontFamily: "'Share Tech Mono'" }}>{h.distanceKm} km</span>
+                </div>
+              ))}
+              {userLocation && nearbyHospitals20km.length === 0 && hospitalsWithin20Km.length === 0 && (
+                <div style={{ color: '#888', fontSize: 11 }}>No verified hospitals detected within 20 km.</div>
+              )}
             </div>
           </div>
 
@@ -1691,8 +1813,10 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
               border: '1px solid rgba(255,184,0,0.2)', borderRadius: 8, animation: 'pulse 2s infinite' 
             }}>
               <div style={{ fontSize: 24, marginBottom: 10 }}>📡</div>
-              <div style={{ fontSize: 12, color: '#ffb800', fontFamily: "'Orbitron'" }}>SCANNING FOR UNITS...</div>
-              <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', marginTop: 4 }}>Video link will activate once unit accepts.</div>
+              <div style={{ fontSize: 12, color: '#ffb800', fontFamily: "'Orbitron'" }}>SCANNING WITHIN 10 KM...</div>
+              <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.6)', marginTop: 6 }}>
+                {dispatchStatusMsg || 'Broadcasting to nearest verified ambulances (≤10 km) and hospitals (≤20 km). Video link activates on acceptance.'}
+              </div>
             </div>
           )}
         </div>
