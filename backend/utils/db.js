@@ -214,6 +214,7 @@ async function syncDatabase() {
       await EmergencyCorridor.sync({ alter: true });
       await Incident.sync({ alter: true });
       await Hospital.sync({ alter: true });
+      await Ambulance.sync({ alter: true });
       await ClinicalHandover.sync({ alter: true });
     }
 
