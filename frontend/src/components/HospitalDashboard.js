@@ -2539,13 +2539,20 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
     socket.on('hospital-request-taken', (data) => {
       const { reqId, acceptedBy } = data;
       setRequestQueue(prev => prev.filter(r => r.id !== reqId));
+      setStandbyAlerts(prev => prev.filter(a => a.reqId !== reqId));
       setIncomingRequest(prev => {
         if (prev && prev.id === reqId && acceptedBy !== socket.id) {
-          showAlert('This mission has been accepted by another hospital.');
+          showAlert(acceptedBy === 'CANCELLED' ? 'Patient cancelled the emergency request.' : 'This mission has been accepted by another hospital.');
           return null;
         }
         return prev;
       });
+    });
+
+    socket.on('ambulance-unassigned', (data) => {
+      if (data && data.reqId) {
+        showAlert(`⚠️ Ambulance ${data.cancelledUnitId || ''} cancelled — RescueLink is re-dispatching another unit within 10 km.`);
+      }
     });
 
     socket.on('active-missions-update', (missions) => {
@@ -2777,6 +2784,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
       socket.off('mission-completed');
       socket.off('reroute-hospital');
       socket.off('hospital-request-taken');
+      socket.off('ambulance-unassigned');
       socket.off('ambulances-update');
       socket.off('hospitals-update');
       socket.off('hospital-request-response');

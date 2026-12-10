@@ -120,6 +120,10 @@ router.post('/approve-unit', verifyToken(['city_admin']), async (req, res) => {
         details: { name: hospital.name, approvedBy: req.user.email }
       });
 
+      try {
+        await require('../utils/cache').del('hospitals:all');
+      } catch (e) {}
+
       if (reqio) {
         reqio.emit('unit:verified', { unitId: hospital.id, unitType: 'hospital', status: 'APPROVED', name: hospital.name });
       }
@@ -154,6 +158,21 @@ router.post('/reject-unit', verifyToken(['city_admin']), async (req, res) => {
       ambulance.verification_status = 'REJECTED';
       await ambulance.save();
 
+      const normalizedEmail = `${ambulance.vehicleNo.replace(/[\s\-]+/g, '').toLowerCase()}@rescuelink.com`;
+      const driverUser = await User.findOne({ where: { email: normalizedEmail } });
+      if (driverUser) {
+        driverUser.is_active = false;
+        await driverUser.save();
+      }
+
+      await AuditLog.create({
+        user_id: req.user.id,
+        action: 'AMBULANCE_REGISTRATION_REJECTED',
+        resource: 'Ambulance',
+        resource_id: ambulance.id,
+        details: { vehicleNo: ambulance.vehicleNo, reason: reason || 'Rejected by War Room Admin', rejectedBy: req.user.email }
+      });
+
       if (reqio) {
         reqio.emit('unit:verified', { unitId: ambulance.id, unitType: 'ambulance', status: 'REJECTED', reason });
       }
@@ -166,6 +185,24 @@ router.post('/reject-unit', verifyToken(['city_admin']), async (req, res) => {
       hospital.is_active = false;
       hospital.verification_status = 'REJECTED';
       await hospital.save();
+
+      const users = await User.findAll({ where: { hospital_id: hospital.id } });
+      for (const u of users) {
+        u.is_active = false;
+        await u.save();
+      }
+
+      await AuditLog.create({
+        user_id: req.user.id,
+        action: 'HOSPITAL_REGISTRATION_REJECTED',
+        resource: 'Hospital',
+        resource_id: hospital.id,
+        details: { name: hospital.name, reason: reason || 'Rejected by War Room Admin', rejectedBy: req.user.email }
+      });
+
+      try {
+        await require('../utils/cache').del('hospitals:all');
+      } catch (e) {}
 
       if (reqio) {
         reqio.emit('unit:verified', { unitId: hospital.id, unitType: 'hospital', status: 'REJECTED', reason });

@@ -1325,8 +1325,40 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
       }
     });
     socket.on('hospital:recommendations-updated', (data) => {
-      if (data && data.top) {
-        setHospitalRecommendations(data.top);
+      const list = data?.hospitals || data?.top;
+      if (Array.isArray(list)) {
+        setHospitalRecommendations(list);
+      }
+    });
+    socket.on('dispatch-offer-closed', (data) => {
+      if (!data?.reqId) return;
+      setIncomingRequest(prev => {
+        if (prev && prev.id === data.reqId) {
+          showAlert(
+            data.reason === 'CLAIMED_BY_ANOTHER_UNIT'
+              ? 'Dispatch offer closed: another ambulance claimed this request.'
+              : 'Dispatch offer closed or cancelled by patient.'
+          );
+          return null;
+        }
+        return prev;
+      });
+    });
+    socket.on('ambulance-unassigned', (data) => {
+      if (assignedUserRef.current && data?.reqId === assignedUserRef.current.id) {
+        setRequestAccepted(false);
+        setAssignedUser(null);
+        setAssignedHospital(null);
+        setWaitingList([]);
+        setRoutePath(null);
+        setArrivedAtUser(false);
+        setStreaming(false);
+        setPatientLoaded(false);
+        localStorage.removeItem('activeMissionId');
+        localStorage.removeItem('amb_requestAccepted');
+        localStorage.removeItem('amb_assignedUser');
+        localStorage.removeItem('amb_assignedHospital');
+        localStorage.removeItem('amb_arrivedAtUser');
       }
     });
     socket.on('ambulances-update', (data) => setAmbulances(data));
@@ -1463,6 +1495,8 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
     socket.off('mission-coordination-update');
       socket.off('hospital-facility-recommendations');
       socket.off('hospital:recommendations-updated');
+      socket.off('dispatch-offer-closed');
+      socket.off('ambulance-unassigned');
       socket.off('patient-data', onPatientData);
       socket.off('hospital-resources-locked', onResourcesLocked);
       socket.off('traffic-incidents-update');
@@ -2297,6 +2331,43 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
     if (!socket || !incomingRequest) return;
     socket.emit('ambulance-response', { reqId: incomingRequest.id, accepted: false });
     setIncomingRequest(null);
+  };
+
+  const cancelAssignment = () => {
+    if (!socket || !assignedUser) return;
+    socket.emit('ambulance-cancel-assignment', {
+      reqId: assignedUser.id,
+      reason: 'Paramedic cancelled assignment before pickup'
+    });
+    const storedToken = sessionStorage.getItem('rescuelink_token');
+    socket.emit('register-ambulance', {
+      location,
+      available: true,
+      unitId: authUnit?.unitId,
+      token: storedToken
+    });
+    setRequestAccepted(false);
+    setAssignedUser(null);
+    setAssignedHospital(null);
+    setWaitingList([]);
+    setRoutePath(null);
+    setSelectedPatient(null);
+    setArrivedAtUser(false);
+    setIncomingRequest(null);
+    setStreaming(false);
+    setPatientLoaded(false);
+    setArrivalCountdown(20);
+    setClinicalChecklist({});
+    setIncidentNote('');
+    localStorage.removeItem('activeMissionId');
+    localStorage.removeItem('amb_requestAccepted');
+    localStorage.removeItem('amb_assignedUser');
+    localStorage.removeItem('amb_assignedHospital');
+    localStorage.removeItem('amb_selectedPatient');
+    localStorage.removeItem('amb_arrivedAtUser');
+    localStorage.removeItem('amb_streaming');
+    localStorage.removeItem('amb_incomingRequest');
+    showAlert('Assignment cancelled — patient SOS automatically reassigned to next unit within 10 km.');
   };
 
   const handleCompleteMission = () => {
@@ -3241,21 +3312,33 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                   <div style={{ fontSize: 14, color: 'rgba(160,200,255,0.6)', textAlign: 'center', maxWidth: 400 }}>
                     AMBULANCE IS DISPATCHED AND HEADED TO THE INCIDENT SITE. STAND BY FOR PATIENT ENROLLMENT.
                   </div>
-                  <button
-                    onClick={() => {
-                      setArrivedAtUser(true);
-                      if (socket && assignedUser) {
-                        socket.emit('paramedic-arrived', { reqId: assignedUser.id });
-                      }
-                    }}
-                    style={{
-                      padding: '12px 24px', background: '#ff6b35', border: 'none',
-                      borderRadius: 6, color: '#000', fontWeight: 'bold', cursor: 'pointer',
-                      fontFamily: "'Orbitron'", fontSize: 12, letterSpacing: 1, marginTop: 10
-                    }}
-                  >
-                    🚨 SIGNAL ARRIVAL AT SITE
-                  </button>
+                  <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <button
+                      onClick={() => {
+                        setArrivedAtUser(true);
+                        if (socket && assignedUser) {
+                          socket.emit('paramedic-arrived', { reqId: assignedUser.id });
+                        }
+                      }}
+                      style={{
+                        padding: '12px 24px', background: '#ff6b35', border: 'none',
+                        borderRadius: 6, color: '#000', fontWeight: 'bold', cursor: 'pointer',
+                        fontFamily: "'Orbitron'", fontSize: 12, letterSpacing: 1
+                      }}
+                    >
+                      🚨 SIGNAL ARRIVAL AT SITE
+                    </button>
+                    <button
+                      onClick={cancelAssignment}
+                      style={{
+                        padding: '12px 18px', background: 'rgba(255, 51, 51, 0.15)', border: '1px solid #ff4444',
+                        borderRadius: 6, color: '#ff6666', fontWeight: 'bold', cursor: 'pointer',
+                        fontFamily: "'Orbitron'", fontSize: 11, letterSpacing: 1
+                      }}
+                    >
+                      ✕ CANCEL ASSIGNMENT (REASSIGN)
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -3314,6 +3397,51 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                         <div style={{ fontSize: 9, color: '#00ff88', fontFamily: "'Share Tech Mono'", fontWeight: 'bold' }}>CONNECTED PRIMARY HOSPITAL</div>
                         <div style={{ fontSize: 13, color: '#fff', fontFamily: "'Orbitron'", fontWeight: 'bold', marginTop: 3 }}>{assignedHospital?.name || 'Searching...'}</div>
                       </div>
+
+                      {hospitalRecommendations && hospitalRecommendations.length > 0 && (
+                        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(0,200,255,0.12)' }}>
+                          <div style={{ fontSize: 9, color: '#00c8ff', fontFamily: "'Share Tech Mono'", marginBottom: 8, letterSpacing: '0.05em' }}>
+                            LIVE VERIFIED HOSPITALS WITHIN 20 KM (SHORTEST DISTANCE FIRST)
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {hospitalRecommendations.map(h => {
+                              const targetId = h.hospitalId || h.id;
+                              const isCurrent = assignedHospital && String(assignedHospital.id) === String(targetId);
+                              return (
+                                <div key={targetId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 8, background: isCurrent ? 'rgba(0,255,136,0.08)' : 'rgba(255,255,255,0.02)', border: `1px solid ${isCurrent ? 'rgba(0,255,136,0.35)' : 'rgba(255,255,255,0.06)'}`, borderRadius: 6 }}>
+                                  <div>
+                                    <div style={{ fontSize: 11, color: '#fff', fontWeight: 600 }}>
+                                      {h.name} {isCurrent ? '★ PRIMARY' : ''}
+                                    </div>
+                                    <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', marginTop: 2 }}>
+                                      {h.distanceKm ?? '--'} km • ETA {h.etaSeconds ? `${Math.max(1, Math.round(h.etaSeconds / 60))}m` : '--'} • ICU: {h.icuBeds ?? 0} • Vent: {h.ventilators ?? 0}
+                                    </div>
+                                  </div>
+                                  {!isCurrent && (
+                                    <button
+                                      onClick={() => {
+                                        if (socket && assignedUser) {
+                                          socket.emit('reroute-hospital', {
+                                            reqId: assignedUser.id,
+                                            newHospitalId: targetId,
+                                            oldHospitalName: assignedHospital?.name || 'Previous Hospital'
+                                          });
+                                        }
+                                      }}
+                                      style={{
+                                        background: 'rgba(0,200,255,0.15)', color: '#00c8ff', border: '1px solid rgba(0,200,255,0.3)',
+                                        padding: '5px 10px', borderRadius: 4, fontSize: 9, fontFamily: "'Orbitron'", cursor: 'pointer', fontWeight: 700
+                                      }}
+                                    >
+                                      🔀 REROUTE
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       {waitingList && waitingList.length > 0 ? (
                         <div>

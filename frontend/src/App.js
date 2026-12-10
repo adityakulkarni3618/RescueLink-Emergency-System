@@ -1122,12 +1122,16 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
   const [driverName, setDriverName] = useState('');
   const [contactInfo, setContactInfo] = useState('');
   const [type, setType] = useState('BLS');
+  const [ambStationName, setAmbStationName] = useState('');
+  const [ambLat, setAmbLat] = useState('');
+  const [ambLng, setAmbLng] = useState('');
 
   // Hospital signup fields
   const [hospitalName, setHospitalName] = useState('');
   const [hospitalContact, setHospitalContact] = useState('');
-  const [lat, setLat] = useState('12.9716');
-  const [lng, setLng] = useState('77.5946');
+  const [hospAddress, setHospAddress] = useState('');
+  const [lat, setLat] = useState('');
+  const [lng, setLng] = useState('');
   const [totalBeds, setTotalBeds] = useState('50');
   const [icuBeds, setIcuBeds] = useState('10');
   const [ventilators, setVentilators] = useState('5');
@@ -1185,8 +1189,12 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         if (d.type) setType(d.type);
         if (d.hospitalName) setHospitalName(d.hospitalName);
         if (d.hospitalContact) setHospitalContact(d.hospitalContact);
+        if (d.hospAddress) setHospAddress(d.hospAddress);
         if (d.lat) setLat(d.lat);
         if (d.lng) setLng(d.lng);
+        if (d.ambStationName) setAmbStationName(d.ambStationName);
+        if (d.ambLat) setAmbLat(d.ambLat);
+        if (d.ambLng) setAmbLng(d.ambLng);
         if (d.totalBeds) setTotalBeds(d.totalBeds);
         if (d.icuBeds) setIcuBeds(d.icuBeds);
         if (d.ventilators) setVentilators(d.ventilators);
@@ -1224,7 +1232,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
   // Persist draft values on change
   useEffect(() => {
     const data = {
-      email, password, driverName, vehicleNo, contactInfo, type, hospitalName, hospitalContact, lat, lng,
+      email, password, driverName, vehicleNo, contactInfo, type, ambStationName, ambLat, ambLng,
+      hospitalName, hospitalContact, hospAddress, lat, lng,
       totalBeds, icuBeds, ventilators, licenseNumber, departments, bayCapacity, adminEmail,
       hospitalId, equipmentChecklist, crewMembers, abhaAddress, bloodGroup, allergies,
       chronicConditions, dob, gender, emergencyContactName, emergencyContactRelationship,
@@ -1233,7 +1242,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
     };
     localStorage.setItem(`draft_${defaultRole}_registration`, JSON.stringify(data));
   }, [
-    email, password, driverName, vehicleNo, contactInfo, type, hospitalName, hospitalContact, lat, lng,
+    email, password, driverName, vehicleNo, contactInfo, type, ambStationName, ambLat, ambLng,
+    hospitalName, hospitalContact, hospAddress, lat, lng,
     totalBeds, icuBeds, ventilators, licenseNumber, departments, bayCapacity, adminEmail,
     hospitalId, equipmentChecklist, crewMembers, abhaAddress, bloodGroup, allergies,
     chronicConditions, dob, gender, emergencyContactName, emergencyContactRelationship,
@@ -1253,8 +1263,14 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
     setDriverName('');
     setVehicleNo('');
     setContactInfo('');
+    setAmbStationName('');
+    setAmbLat('');
+    setAmbLng('');
     setHospitalName('');
     setHospitalContact('');
+    setHospAddress('');
+    setLat('');
+    setLng('');
   };
 
   useEffect(() => {
@@ -1273,7 +1289,38 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
 
   const [regQrCode, setRegQrCode] = useState(() => localStorage.getItem(`draft_${defaultRole}_regQrCode`) || '');
   const [regTempSecret, setRegTempSecret] = useState(() => localStorage.getItem(`draft_${defaultRole}_regTempSecret`) || '');
+  const [regSetupToken, setRegSetupToken] = useState('');
+  const [regStatus, setRegStatus] = useState('');
+  const [locatingGps, setLocatingGps] = useState(false);
   const [regVerifyCode, setRegVerifyCode] = useState('');
+
+  const captureRegistrationGps = (target) => {
+    if (!navigator.geolocation) {
+      setError('Geolocation is not supported by this browser. Enter coordinates manually.');
+      return;
+    }
+    setLocatingGps(true);
+    setError('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const la = pos.coords.latitude.toFixed(6);
+        const ln = pos.coords.longitude.toFixed(6);
+        if (target === 'ambulance') {
+          setAmbLat(la);
+          setAmbLng(ln);
+        } else {
+          setLat(la);
+          setLng(ln);
+        }
+        setLocatingGps(false);
+      },
+      (err) => {
+        setError(`GPS lookup failed (${err.message}). Please enter latitude & longitude manually.`);
+        setLocatingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   useEffect(() => {
     if (regQrCode) localStorage.setItem(`draft_${defaultRole}_regQrCode`, regQrCode);
@@ -1436,14 +1483,19 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
 
       if (defaultRole === 'ambulance') {
         endpoint = '/api/auth/register-ambulance';
-        payload = { vehicleNo, driverName, contactInfo, type, password, hospitalId, equipmentChecklist, crewMembers, licenseNumber, licenseExpiry, isSystemStandard, oxygenCapacityLiters };
+        payload = {
+          vehicleNo, driverName, contactInfo, type, password, hospitalId,
+          equipmentChecklist, crewMembers, licenseNumber, licenseExpiry,
+          isSystemStandard, oxygenCapacityLiters,
+          stationName: ambStationName, lat: ambLat, lng: ambLng
+        };
       } else if (defaultRole === 'user') {
         // Patient registration
         endpoint = '/api/auth/register-patient';
         payload = { name: driverName, email, password, mobile: contactInfo, city: patientCity, abhaNumber: vehicleNo, abhaAddress, bloodGroup, allergies, chronicConditions, dob, gender, emergencyContactName, emergencyContactRelationship, emergencyContactPhone, insuranceProvider, policyNumber, groupNumber, consentToShareData };
       } else {
         endpoint = '/api/auth/register-hospital';
-        payload = { name: hospitalName, contactInfo: hospitalContact, lat, lng, totalBeds, icuBeds, ventilators, password, licenseNumber, departments, bayCapacity, adminEmail, traumaTier, accreditationId };
+        payload = { name: hospitalName, contactInfo: hospitalContact, address: hospAddress, lat, lng, totalBeds, icuBeds, ventilators, password, licenseNumber, departments, bayCapacity, adminEmail, traumaTier, accreditationId };
       }
 
       const res = await fetch(`${SERVER_URL}${endpoint}`, {
@@ -1456,6 +1508,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
 
       setRegQrCode(data.qrCode);
       setRegTempSecret(data.tempSecret);
+      setRegSetupToken(data.setupToken || '');
+      setRegStatus(data.status || '');
       setMessage(data.message);
     } catch (err) {
       setError(err.message);
@@ -1470,25 +1524,28 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
     setMessage('');
     setLoading(true);
     try {
-      // Step 2: verify and enable 2FA using registration secret
-      let payload = {};
-      if (defaultRole === 'ambulance') {
-        payload = { id: vehicleNo, password };
-      } else if (defaultRole === 'user') {
-        payload = { email, password };
-      } else {
-        const finalEmail = (adminEmail && adminEmail.trim().includes('@'))
-          ? adminEmail.trim().toLowerCase()
-          : `${hospitalName.replace(/\s+/g, '').toLowerCase()}@rescuelink.com`;
-        payload = { email: finalEmail, password };
+      // Step 2: verify and enable 2FA using registration setup token
+      let setupToken = regSetupToken;
+      if (!setupToken) {
+        let payload = {};
+        if (defaultRole === 'ambulance') {
+          payload = { id: vehicleNo, password };
+        } else if (defaultRole === 'user') {
+          payload = { email, password };
+        } else {
+          const finalEmail = (adminEmail && adminEmail.trim().includes('@'))
+            ? adminEmail.trim().toLowerCase()
+            : `${hospitalName.replace(/\s+/g, '').toLowerCase()}@rescuelink.com`;
+          payload = { email: finalEmail, password };
+        }
+        const dummyTokenResponse = await fetch(`${SERVER_URL}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const loginData = await dummyTokenResponse.json();
+        setupToken = loginData.setupToken;
       }
-      const dummyTokenResponse = await fetch(`${SERVER_URL}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const loginData = await dummyTokenResponse.json();
-      const setupToken = loginData.setupToken;
       if (!setupToken) throw new Error('Failed to retrieve setup token');
 
       const resEnable = await fetch(`${SERVER_URL}/api/mfa/enable`, {
@@ -1502,10 +1559,16 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
       const enableData = await resEnable.json();
       if (!resEnable.ok) throw new Error(enableData.error || 'Failed to verify 2FA token');
 
-      setMessage('2FA setup complete! You can now log in securely.');
+      const requiresAdminApproval = regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital';
+      setMessage(
+        requiresAdminApproval
+          ? '2FA setup complete! Registration sent to War Room Admin for verification.'
+          : '2FA setup complete! You can now log in securely.'
+      );
       clearDraft();
       setRegQrCode('');
       setRegTempSecret('');
+      setRegSetupToken('');
       setRegVerifyCode('');
       setIsSignupSuccess(true);
     } catch (err) {
@@ -1579,15 +1642,20 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
 
         {isSignupSuccess ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center', textAlign: 'center' }}>
-            <div style={{ fontSize: 48, marginBottom: 8 }}>✅</div>
-            <h3 style={{ fontFamily: "'Orbitron'", color: '#00ff88', fontSize: 16, margin: '8px 0', fontWeight: 'bold' }}>REGISTRATION SUCCESSFUL</h3>
+            <div style={{ fontSize: 48, marginBottom: 8 }}>{(regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital') ? '⏳' : '✅'}</div>
+            <h3 style={{ fontFamily: "'Orbitron'", color: (regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital') ? '#ffb800' : '#00ff88', fontSize: 16, margin: '8px 0', fontWeight: 'bold' }}>
+              {(regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital') ? 'PENDING WAR ROOM VERIFICATION' : 'REGISTRATION SUCCESSFUL'}
+            </h3>
             <p style={{ color: 'rgba(160,200,255,0.8)', fontSize: 12, lineHeight: 1.5, marginBottom: 12 }}>
-              Your two-factor authentication has been successfully configured.
+              {(regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital')
+                ? 'Two-factor authentication is configured. Your credentials, license details, and physical GPS location are now in the War Room verification queue. Your unit will appear on the live RescueLink network once approved by City Admin.'
+                : 'Your two-factor authentication has been successfully configured.'}
             </p>
             <button
               onClick={() => {
                 setIsSignupSuccess(false);
                 setIsRegister(false);
+                setRegStatus('');
                 setMessage('');
                 setError('');
               }}
@@ -1774,6 +1842,28 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                       <input type="text" value={contactInfo} onChange={(e) => setContactInfo(e.target.value)} required placeholder="e.g. 9876543210" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>BASE STATION / AREA LOCATION</label>
+                      <input type="text" value={ambStationName} onChange={(e) => setAmbStationName(e.target.value)} required placeholder="e.g. Narayangaon Stand, Pune District" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 6, border: '1px solid rgba(0,200,255,0.2)', background: 'rgba(0,200,255,0.04)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 9, color: '#00c8ff', fontFamily: "'Share Tech Mono'" }}>STATION GPS COORDINATES (REQUIRED)</span>
+                        <button type="button" onClick={() => captureRegistrationGps('ambulance')} disabled={locatingGps} style={{ background: 'rgba(0,200,255,0.15)', border: '1px solid #00c8ff', color: '#00c8ff', padding: '4px 8px', borderRadius: 4, fontSize: 9, cursor: 'pointer', fontFamily: "'Share Tech Mono'" }}>
+                          {locatingGps ? 'LOCATING...' : '📍 USE CURRENT GPS'}
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', gap: 10 }}>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LATITUDE</label>
+                          <input type="text" value={ambLat} onChange={(e) => setAmbLat(e.target.value)} required placeholder="e.g. 19.1245" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                        </div>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LONGITUDE</label>
+                          <input type="text" value={ambLng} onChange={(e) => setAmbLng(e.target.value)} required placeholder="e.g. 73.9678" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>AMBULANCE TYPE</label>
                       <select value={type} onChange={(e) => setType(e.target.value)} className="rl-input" style={{ width: '100%', background: 'rgba(5,15,40,0.85)' }}>
                         <option value="BLS">BLS (Basic Life Support)</option>
@@ -1946,14 +2036,26 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                       <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>HOTLINE / PHONE NUMBER</label>
                       <input type="text" value={hospitalContact} onChange={(e) => setHospitalContact(e.target.value)} required placeholder="e.g. 022-2435-8910" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
                     </div>
-                    <div style={{ display: 'flex', gap: 10 }}>
-                      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LATITUDE</label>
-                        <input type="text" value={lat} onChange={(e) => setLat(e.target.value)} required placeholder="12.9716" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>PHYSICAL HOSPITAL ADDRESS</label>
+                      <input type="text" value={hospAddress} onChange={(e) => setHospAddress(e.target.value)} required placeholder="e.g. Pune-Nashik Hwy, Narayangaon" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 6, border: '1px solid rgba(0,255,136,0.2)', background: 'rgba(0,255,136,0.04)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 9, color: '#00ff88', fontFamily: "'Share Tech Mono'" }}>HOSPITAL GPS COORDINATES (REQUIRED)</span>
+                        <button type="button" onClick={() => captureRegistrationGps('hospital')} disabled={locatingGps} style={{ background: 'rgba(0,255,136,0.15)', border: '1px solid #00ff88', color: '#00ff88', padding: '4px 8px', borderRadius: 4, fontSize: 9, cursor: 'pointer', fontFamily: "'Share Tech Mono'" }}>
+                          {locatingGps ? 'LOCATING...' : '📍 USE CURRENT GPS'}
+                        </button>
                       </div>
-                      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LONGITUDE</label>
-                        <input type="text" value={lng} onChange={(e) => setLng(e.target.value)} required placeholder="77.5946" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                      <div style={{ display: 'flex', gap: 10 }}>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LATITUDE</label>
+                          <input type="text" value={lat} onChange={(e) => setLat(e.target.value)} required placeholder="e.g. 19.1245" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                        </div>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LONGITUDE</label>
+                          <input type="text" value={lng} onChange={(e) => setLng(e.target.value)} required placeholder="e.g. 73.9678" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                        </div>
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>

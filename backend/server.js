@@ -2353,8 +2353,15 @@ io.on('connection', (socket) => {
     }
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
+      const normalizedUnit = String(unitId || '').replace(/[\s\-]+/g, '').toLowerCase();
+      const decodedEmailPrefix = String(decoded.email || '').split('@')[0].replace(/[\s\-]+/g, '').toLowerCase();
       const isAuthorized = (decoded.role === 'ambulance' || decoded.role === 'paramedic') &&
-        !!unitId && (decoded.id === unitId || decoded.email?.toLowerCase() === String(unitId).toLowerCase());
+        !!unitId && (
+          decoded.id === unitId ||
+          decoded.unitId === unitId ||
+          decoded.email?.toLowerCase() === String(unitId).toLowerCase() ||
+          (normalizedUnit && decodedEmailPrefix && decodedEmailPrefix === normalizedUnit)
+        );
       if (!isAuthorized) {
         return socket.emit('error-alert', { message: 'UNAUTHORIZED: Identity mismatch.' });
       }
@@ -2581,6 +2588,7 @@ io.on('connection', (socket) => {
     const { reqId } = data;
     const req = activeRequests[reqId];
     if (req) {
+      req.status = 'cancelled';
       try {
         if (dbWriteTimers[reqId]) {
           clearTimeout(dbWriteTimers[reqId]);
@@ -2590,8 +2598,19 @@ io.on('connection', (socket) => {
       } catch (err) {
         console.error('[DB ERROR] Failed to update mission status on cancel:', err);
       }
+      if (req._hospitalMatchingInterval) {
+        clearInterval(req._hospitalMatchingInterval);
+        req._hospitalMatchingInterval = null;
+      }
       io.to(`mission_${reqId}`).emit('mission-completed', { reqId, reason: 'cancelled_by_user' });
-      io.emit('hospital-request-taken', { reqId, acceptedBy: 'CANCELLED' });
+      io.emit('dispatch-offer-closed', { reqId, reason: 'REQUEST_CANCELLED' });
+      if (Array.isArray(req.offeredHospitals) && req.offeredHospitals.length > 0) {
+        req.offeredHospitals.forEach(hId => {
+          io.to(`hospital:${hId}`).emit('hospital-request-taken', { reqId, acceptedBy: 'CANCELLED' });
+        });
+      } else {
+        io.to('global_hospitals').emit('hospital-request-taken', { reqId, acceptedBy: 'CANCELLED' });
+      }
 
       cleanupSimulation(reqId);
 
@@ -2630,20 +2649,6 @@ io.on('connection', (socket) => {
 
     const reqId = require('crypto').randomUUID();
 
-    // 15 km range check helper (15000 meters)
-    const combinedAmbulances = getCombinedAmbulances();
-    const candidateAmbulances = Object.keys(combinedAmbulances).filter(id => {
-      const amb = combinedAmbulances[id];
-      if (!amb.available || amb.is_active === false || !amb.location) return false;
-      return calcDist(userLocation, amb.location) <= 15000;
-    });
-
-    const candidateHospitals = Object.keys(hospitals).filter(sid => {
-      const hosp = hospitals[sid];
-      if (!hosp.pos) return false;
-      return calcDist(userLocation, { lat: hosp.pos.lat, lng: hosp.pos.lng }) <= 15000;
-    });
-
     activeRequests[reqId] = {
       id: reqId,
       userSocket: socket.id,
@@ -2654,6 +2659,10 @@ io.on('connection', (socket) => {
       fallbackBLS: false,
       checklist: {},
       createdAt: Date.now(),
+      declinedAmbulanceIds: [],
+      cancelledAmbulanceIds: [],
+      declinedHospitalIds: [],
+      offeredHospitals: [],
       acceptingHospitals: [],
       acceptingAmbulances: [],
       waitingList: [],
@@ -2661,56 +2670,66 @@ io.on('connection', (socket) => {
       assignedHospital: null
     };
 
-    socket.emit('request-acknowledged', { id: reqId, status: 'searching' });
+    socket.join(`mission_${reqId}`);
+    socket.emit('request-acknowledged', { id: reqId, status: 'searching', radiusKm: 10, hospitalRadiusKm: 20 });
 
-    // Broadcast incoming request to all connected hospitals (via global room or all keys)
-    io.to('global_hospitals').emit('incoming-hospital-request', activeRequests[reqId]);
+    const { dispatchTiered } = require('./services/dispatchAgent');
+    const { broadcastToNearbyHospitals, MAX_HOSPITAL_RADIUS_KM, serializeHospitalRecommendation } = require('./services/hospitalMatchingAgent');
 
-    // CRITICAL FIX: Also broadcast via hospital:<id> rooms to reach hospital staff
-    // who connected via JWT (auto-joined hospital rooms) but may not have fired register-hospital yet.
+    // Broadcast incoming emergency requests ONLY to verified active hospitals within 20 km (shortest distance first)
+    let rankedHospitals20km = [];
     try {
-      const { createSystemNotification } = require('./utils/systemNotifications');
-      const allHospitals = await Hospital.findAll();
-      allHospitals.forEach(h => {
-        io.to(`hospital:${h.id}`).emit('incoming-hospital-request', activeRequests[reqId]);
-        createSystemNotification(
-          h.id,
-          'hospital',
-          '🏥 INCOMING EMERGENCY ADMISSION REQUEST',
-          `New patient emergency request near your facility (${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)}).`,
-          activeRequests[reqId]
-        );
+      rankedHospitals20km = await broadcastToNearbyHospitals(
+        { id: reqId, pickup_lat: userLocation.lat, pickup_lng: userLocation.lng, userLocation, declinedHospitalIds: [] },
+        io
+      );
+      activeRequests[reqId].offeredHospitals = rankedHospitals20km.map(r => r.hospital.id);
+
+      for (const item of rankedHospitals20km) {
+        const h = item.hospital;
+        const reqPayload = {
+          ...activeRequests[reqId],
+          distanceKm: item.distanceKm,
+          etaSeconds: item.etaSeconds,
+          radiusKm: MAX_HOSPITAL_RADIUS_KM
+        };
+        io.to(`hospital:${h.id}`).emit('incoming-hospital-request', reqPayload);
         const phone = h.contact_number || h.contactInfo || h.phone;
         if (phone) {
-          const smsMsg = `🏥 *RESCUELINK INCOMING EMERGENCY*:\nPatient ${patientDetails.name || 'Emergency Case'} requesting admission near your facility.\nPlease log into your RescueLink panel to review details.`;
+          const smsMsg = `🏥 *RESCUELINK INCOMING EMERGENCY (${item.distanceKm} km away)*:\nPatient ${patientDetails.name || 'Emergency Case'} requesting admission near your facility.\nPlease review and respond in your RescueLink panel.`;
           whatsappService.sendSMS(phone, smsMsg).catch(err => {
             console.warn(`[HOSPITAL SMS FAIL] Failed to send SMS to ${phone}: ${err.message}`);
           });
         }
+      }
+
+      io.to(socket.id).emit('hospital:recommendations-updated', {
+        missionId: reqId,
+        radiusKm: MAX_HOSPITAL_RADIUS_KM,
+        top: rankedHospitals20km.map(serializeHospitalRecommendation),
+        hospitals: rankedHospitals20km.map(serializeHospitalRecommendation)
       });
-      console.log(`[DISPATCH] Broadcast patient request & SMS to ${allHospitals.length} registered hospitals in DB.`);
+      console.log(`[DISPATCH] Broadcast patient request to ${rankedHospitals20km.length} verified hospitals within ${MAX_HOSPITAL_RADIUS_KM}km.`);
     } catch (hospBroadcastErr) {
-      console.error('[DISPATCH] Failed to broadcast to hospital rooms from DB:', hospBroadcastErr.message);
+      console.error('[DISPATCH] Failed to broadcast to 20km hospital rooms:', hospBroadcastErr.message);
     }
 
-    // Call parallel broadcast for both ambulances and hospitals simultaneously
-    const { dispatchTiered } = require('./services/dispatchAgent');
-    const { broadcastToNearbyHospitals } = require('./services/hospitalMatchingAgent');
-    Promise.all([
-      dispatchTiered(reqId, userLocation.lat, userLocation.lng, io, ambulances, activeRequests),
-      broadcastToNearbyHospitals({ id: reqId, pickup_lat: userLocation.lat, pickup_lng: userLocation.lng, userLocation }, io)
-    ]).catch(err => console.error('[PARALLEL BROADCAST ERROR]', err.message));
+    // Dispatch nearest verified available ambulances strictly within 10 km
+    dispatchTiered(reqId, userLocation.lat, userLocation.lng, io, ambulances, activeRequests)
+      .catch(err => console.error('[DISPATCH TIERED ERROR]', err.message));
 
     // FCM Push Notifications & Topic notifications
     if (data.userId) {
       const { User } = require('./utils/db');
       User.findByPk(data.userId).then(user => {
         if (user && user.fcm_token) {
-          sendPushNotification(user.fcm_token, 'Ambulance Request Sent', `Searching for nearest units within 15km range.`, { reqId });
+          sendPushNotification(user.fcm_token, 'Ambulance Request Sent', `Searching for nearest units within 10km range.`, { reqId })
+            .catch(err => console.warn('[PUSH WARN]', err.message));
         }
       }).catch(err => console.error('[PUSH ERROR]', err.message));
     }
-    sendTopicNotification('paramedics', 'New Emergency Mission', `Emergency case ${reqId} near your location.`, { reqId });
+    sendTopicNotification('paramedics', 'New Emergency Mission', `Emergency case ${reqId} near your location.`, { reqId })
+      .catch(err => console.warn('[PUSH TOPIC WARN]', err.message));
   });
 
 
@@ -2835,11 +2854,12 @@ io.on('connection', (socket) => {
 
   socket.on('ambulance-response', async (data) => {
     const req = activeRequests[data.reqId];
-    if (!req) return;
+    if (!req || req.status === 'cancelled' || req.status === 'completed') return;
 
     if (data.accepted) {
       const lockAcquired = await acquireLock(`dispatch:${data.reqId}`, socket.id, 15);
-      const hasMemoryLock = req._ambulanceAcceptLock || req.status !== 'pending_ambulance';
+      const claimableStatuses = ['pending_ambulance', 'no_units_in_10km', 'escalated'];
+      const hasMemoryLock = req._ambulanceAcceptLock || !claimableStatuses.includes(req.status);
       const { redis } = require('./utils/redis');
       const isRedisConnected = redis && redis.status === 'ready';
 
@@ -2854,40 +2874,130 @@ io.on('connection', (socket) => {
         observeDispatchLatency((req.acceptedAt - req.createdAt) / 1000);
       }
       req.ambulanceSocket = socket.id;
-      req.unitId = ambulances[socket.id]?.unitId;
+      req.unitId = ambulances[socket.id]?.unitId || ambulances[socket.id]?.vehicleNo;
+      req.ambulanceDbId = ambulances[socket.id]?.id || null;
       req.userSocket = data.userSocket || req.userSocket;
 
-      io.emit('incoming-hospital-request', {
-        id: req.id,
-        status: 'advance_notice',
-        ambulanceName: ambulances[socket.id]?.name || 'Unit',
-        userLocation: req.userLocation,
-        patientDetails: req.patientDetails,
-      });
-
+      const { rankHospitals, startHospitalMatchingAgent, serializeHospitalRecommendation, MAX_HOSPITAL_RADIUS_KM } = require('./services/hospitalMatchingAgent');
       const userSocketObj = io.sockets.sockets.get(req.userSocket);
       if (userSocketObj) userSocketObj.join(`mission_${req.id}`);
       socket.join(`mission_${req.id}`);
 
-      req.chatMessages = [];
-      req.incidentNotes = [];
+      req.chatMessages = req.chatMessages || [];
+      req.incidentNotes = req.incidentNotes || [];
 
       io.to(req.userSocket).emit('ambulance-request-response', { ...req, accepted: true });
 
-      ambulances[socket.id].available = false;
+      if (ambulances[socket.id]) {
+        ambulances[socket.id].available = false;
+      }
       io.to('admin_warroom').emit('ambulances-update', getCombinedAmbulances());
 
-      const route = await getSmartRoute(ambulances[socket.id].location, req.userLocation);
-      if (route) {
-        req.routePath = route;
-        io.to(req.userSocket).emit('route-update', { reqId: req.id, routePath: route });
-        io.to(req.ambulanceSocket).emit('route-update', { reqId: req.id, routePath: route });
+      // Send advance notice ONLY to verified hospitals within 20 km & send sorted 20 km suggestions to ambulance unit
+      try {
+        const nearby20km = await rankHospitals(req.userLocation.lat, req.userLocation.lng, {
+          excludeHospitalIds: req.declinedHospitalIds || []
+        });
+        req.offeredHospitals = nearby20km.map(r => r.hospital.id);
+        for (const item of nearby20km) {
+          io.to(`hospital:${item.hospital.id}`).emit('incoming-hospital-request', {
+            id: req.id,
+            status: 'advance_notice',
+            ambulanceName: ambulances[socket.id]?.name || req.unitId || 'Unit',
+            userLocation: req.userLocation,
+            patientDetails: req.patientDetails,
+            distanceKm: item.distanceKm,
+            etaSeconds: item.etaSeconds,
+            radiusKm: MAX_HOSPITAL_RADIUS_KM
+          });
+        }
+        const recs = nearby20km.map(serializeHospitalRecommendation);
+        const recPayload = { missionId: req.id, radiusKm: MAX_HOSPITAL_RADIUS_KM, top: recs, hospitals: recs };
+        io.to(socket.id).emit('hospital:recommendations-updated', recPayload);
+        io.to(`mission_${req.id}`).emit('hospital:recommendations-updated', recPayload);
+      } catch (hospNoticeErr) {
+        console.warn('[HOSPITAL ADVANCE NOTICE ERROR]', hospNoticeErr.message);
       }
-      initializeCorridorForRoute(req.id, route || []).catch(err => console.error('[PREEMPTION INIT ERROR]', err));
-      const { startHospitalMatchingAgent } = require('./services/hospitalMatchingAgent');
-      startHospitalMatchingAgent(req.id, io, activeRequests);
+
+      if (ambulances[socket.id]?.location) {
+        const route = await getSmartRoute(ambulances[socket.id].location, req.userLocation);
+        if (route) {
+          req.routePath = route;
+          io.to(req.userSocket).emit('route-update', { reqId: req.id, routePath: route });
+          io.to(req.ambulanceSocket).emit('route-update', { reqId: req.id, routePath: route });
+        }
+        initializeCorridorForRoute(req.id, route || []).catch(err => console.error('[PREEMPTION INIT ERROR]', err));
+      }
+
+      if (req._hospitalMatchingInterval) clearInterval(req._hospitalMatchingInterval);
+      req._hospitalMatchingInterval = startHospitalMatchingAgent(req.id, io, activeRequests);
     } else {
-      console.log(`[DISPATCH] Paramedic socket response not accepted for request ${req.id}. Request remains active for broadcast/push dispatch.`);
+      if (!req.declinedAmbulanceIds) req.declinedAmbulanceIds = [];
+      const unitKeys = [socket.id, ambulances[socket.id]?.unitId, ambulances[socket.id]?.vehicleNo, ambulances[socket.id]?.id].filter(Boolean);
+      unitKeys.forEach(k => {
+        if (!req.declinedAmbulanceIds.includes(k)) req.declinedAmbulanceIds.push(k);
+      });
+      console.log(`[DISPATCH] Ambulance declined request ${req.id}. Recorded declined IDs (${req.declinedAmbulanceIds.join(', ')}) for instant re-offer.`);
+    }
+  });
+
+  socket.on('ambulance-cancel-assignment', async (data) => {
+    const { reqId, reason } = data || {};
+    const req = activeRequests[reqId];
+    if (!req || req.status === 'completed' || req.status === 'cancelled') return;
+    if (req.ambulanceSocket && req.ambulanceSocket !== socket.id) {
+      return socket.emit('error-alert', { message: 'Unauthorized: You are not assigned to this mission.' });
+    }
+
+    const cancelledUnitId = req.unitId || ambulances[socket.id]?.unitId || 'EMS Unit';
+    if (!req.cancelledAmbulanceIds) req.cancelledAmbulanceIds = [];
+    if (!req.declinedAmbulanceIds) req.declinedAmbulanceIds = [];
+    [socket.id, cancelledUnitId, req.ambulanceDbId, ambulances[socket.id]?.id].filter(Boolean).forEach(k => {
+      if (!req.cancelledAmbulanceIds.includes(k)) req.cancelledAmbulanceIds.push(k);
+      if (!req.declinedAmbulanceIds.includes(k)) req.declinedAmbulanceIds.push(k);
+    });
+
+    if (ambulances[socket.id]) {
+      ambulances[socket.id].available = true;
+    }
+    socket.leave(`mission_${reqId}`);
+
+    if (req._hospitalMatchingInterval) {
+      clearInterval(req._hospitalMatchingInterval);
+      req._hospitalMatchingInterval = null;
+    }
+    cleanupSimulation(reqId);
+
+    req._ambulanceAcceptLock = false;
+    req.status = 'pending_ambulance';
+    req.ambulanceSocket = null;
+    req.unitId = null;
+    req.ambulanceDbId = null;
+    req.routePath = null;
+    req.arrivedAtUser = false;
+
+    try {
+      await Incident.update({ status: 'requested', ambulance_id: null }, { where: { id: reqId } });
+    } catch (dbErr) {
+      console.warn('[CANCEL ASSIGNMENT DB WARN]', dbErr.message);
+    }
+
+    const unassignPayload = {
+      reqId,
+      cancelledUnitId,
+      reason: reason || 'Assigned ambulance cancelled — automatically finding next nearest verified unit within 10 km.'
+    };
+    if (req.userSocket) io.to(req.userSocket).emit('ambulance-unassigned', unassignPayload);
+    io.to(`mission_${reqId}`).emit('ambulance-unassigned', unassignPayload);
+    if (Array.isArray(req.offeredHospitals)) {
+      req.offeredHospitals.forEach(hId => io.to(`hospital:${hId}`).emit('ambulance-unassigned', unassignPayload));
+    }
+    io.to('admin_warroom').emit('ambulances-update', getCombinedAmbulances());
+
+    if (req.userLocation) {
+      const { dispatchTiered } = require('./services/dispatchAgent');
+      dispatchTiered(reqId, req.userLocation.lat, req.userLocation.lng, io, ambulances, activeRequests)
+        .catch(err => console.error('[RE-DISPATCH ERROR]', err.message));
     }
   });
 
@@ -3111,13 +3221,18 @@ io.on('connection', (socket) => {
 
       io.to(req.userSocket).emit('hospital-request-response', { ...req, hospitalSocket: req.hospitalSocket });
       if (req.ambulanceSocket) io.to(req.ambulanceSocket).emit('hospital-request-response', { ...req, hospitalSocket: req.hospitalSocket });
-      if (req.offeredHospitals) {
-      req.offeredHospitals.forEach(hId => {
-        io.to(`hospital:${hId}`).emit('hospital-request-taken', { reqId: req.id, acceptedBy: socket.id });
-      });
-    } else {
-      io.to('hospitals').emit('hospital-request-taken', { reqId: req.id, acceptedBy: socket.id });
-    }
+      if (Array.isArray(req.offeredHospitals) && req.offeredHospitals.length > 0) {
+        req.offeredHospitals.forEach(hId => {
+          io.to(`hospital:${hId}`).emit('hospital-request-taken', { reqId: req.id, acceptedBy: socket.id, primaryHospitalId: primaryHosp.id });
+        });
+      }
+      io.to('global_hospitals').emit('hospital-request-taken', { reqId: req.id, acceptedBy: socket.id, primaryHospitalId: primaryHosp.id });
+    } else if (data.status === 'hospital_rejected' && hospitals[socket.id]) {
+      const rejectedId = hospitals[socket.id].id || hospitals[socket.id].hospitalId;
+      if (!req.declinedHospitalIds) req.declinedHospitalIds = [];
+      if (rejectedId && !req.declinedHospitalIds.includes(rejectedId)) {
+        req.declinedHospitalIds.push(rejectedId);
+      }
     }
   });
 
@@ -3591,29 +3706,59 @@ io.on('connection', (socket) => {
           io.to(req.hospitalSocket).emit('webrtc-hangup', { reqId: req.id, reason: 'ambulance_disconnected' });
         }
 
-        // Notify user if ambulance drops out before completion
-        if (req.ambulanceSocket === socket.id && req.status !== 'completed') {
-          console.log(`[HANDOVER] Ambulance disconnected! Alerting user for req ${req.id}`);
+        // Notify user & reassign if assigned ambulance drops out before completion
+        if (req.ambulanceSocket === socket.id && req.status !== 'completed' && req.status !== 'cancelled') {
+          console.log(`[HANDOVER] Ambulance disconnected! Unassigning and re-dispatching req ${req.id}`);
+          const droppedUnit = req.unitId || ambulances[socket.id]?.unitId;
+          if (!req.cancelledAmbulanceIds) req.cancelledAmbulanceIds = [];
+          [socket.id, droppedUnit, ambulances[socket.id]?.id].filter(Boolean).forEach(k => {
+            if (!req.cancelledAmbulanceIds.includes(k)) req.cancelledAmbulanceIds.push(k);
+          });
+          if (req._hospitalMatchingInterval) {
+            clearInterval(req._hospitalMatchingInterval);
+            req._hospitalMatchingInterval = null;
+          }
+          cleanupSimulation(req.id);
+          req._ambulanceAcceptLock = false;
           req.status = 'pending_ambulance';
           req.ambulanceSocket = null;
-          if (req.userSocket) io.to(req.userSocket).emit('mission-completed', { reqId: req.id, reason: 'ambulance_disconnected' });
+          req.unitId = null;
+          req.routePath = null;
+          req.arrivedAtUser = false;
+
+          const dropPayload = {
+            reqId: req.id,
+            cancelledUnitId: droppedUnit,
+            reason: 'Assigned ambulance disconnected unexpectedly — reassigning next nearest unit within 10 km.'
+          };
+          if (req.userSocket) io.to(req.userSocket).emit('ambulance-unassigned', dropPayload);
+          io.to(`mission_${req.id}`).emit('ambulance-unassigned', dropPayload);
+          if (req.userLocation) {
+            const { dispatchTiered } = require('./services/dispatchAgent');
+            dispatchTiered(req.id, req.userLocation.lat, req.userLocation.lng, io, ambulances, activeRequests)
+              .catch(err => console.error('[DISCONNECT REDISPATCH ERROR]', err.message));
+          }
         }
       });
 
       const disconnectedAmbId = ambulances[socket.id]?.unitId || ambulances[socket.id]?.vehicleNo;
       const disconnectedAmbDbId = ambulances[socket.id]?.id;
       delete ambulances[socket.id];
-      // Restore registry placeholder for this ambulance
+      // Restore registry placeholder ONLY with real DB coordinates & APPROVED/VERIFIED status
       try {
         const { Ambulance: AmbMod } = require('./utils/db');
         const dbAmb = disconnectedAmbDbId
           ? await AmbMod.findByPk(disconnectedAmbDbId)
           : await AmbMod.findOne({ where: { vehicleNo: disconnectedAmbId } });
-        if (dbAmb && dbAmb.is_active) {
+        const dbLat = dbAmb ? parseFloat(dbAmb.latitude) : NaN;
+        const dbLng = dbAmb ? parseFloat(dbAmb.longitude) : NaN;
+        const dbVerified = dbAmb && dbAmb.is_active && ['APPROVED', 'VERIFIED'].includes(String(dbAmb.verification_status || '').toUpperCase());
+        if (dbVerified && Number.isFinite(dbLat) && Number.isFinite(dbLng)) {
           ambulances[`registry_amb_${dbAmb.id}`] = {
+            id: dbAmb.id,
             unitId: dbAmb.vehicleNo || dbAmb.id, vehicleNo: dbAmb.vehicleNo,
             driverName: dbAmb.driverName || dbAmb.name, type: dbAmb.type || 'BLS',
-            location: { lat: dbAmb.lat || 17.3850, lng: dbAmb.lng || 78.4867 },
+            location: { lat: dbLat, lng: dbLng },
             available: true, isOnline: false, _isRegistryEntry: true,
             socketId: `registry_amb_${dbAmb.id}`
           };
@@ -3810,24 +3955,69 @@ app.post('/api/insurance/pre-approve', authenticateToken, async (req, res) => {
 });
 
 // ─── AMBULANCE MARKETPLACE ENDPOINTS ─────────────────────────────────────────────
-app.get('/api/marketplace/ambulances', (req, res) => {
-  const { lat, lng } = req.query;
-  const baseLat = parseFloat(lat) || 12.9716;
-  const baseLng = parseFloat(lng) || 77.5946;
-  const marketplace = [
-    { id: 'MP-ALS-001', name: 'MedFleet ALS Unit', provider: 'MedFleet Pvt Ltd', type: 'Advanced Life Support', rating: 4.9, trips: 2340, pricePerKm: 45, basePrice: 500, responseTime: 4, contact: '+91-9876543210', lat: baseLat + 0.008, lng: baseLng + 0.006, available: true, features: ['Cardiac Monitor', 'Ventilator', 'Defibrillator', 'Paramedic'] },
-    { id: 'MP-BLS-001', name: 'ZoneCare BLS', provider: 'ZoneCare Medical', type: 'Basic Life Support', rating: 4.7, trips: 1820, pricePerKm: 30, basePrice: 350, responseTime: 6, contact: '+91-9876543211', lat: baseLat - 0.005, lng: baseLng + 0.009, available: true, features: ['First Aid', 'Oxygen', 'EMT Certified'] },
-    { id: 'MP-ALS-002', name: 'CityRescue ALS', provider: 'CityRescue Corp', type: 'Advanced Life Support', rating: 4.8, trips: 3100, pricePerKm: 50, basePrice: 600, responseTime: 5, contact: '+91-9876543212', lat: baseLat + 0.003, lng: baseLng - 0.007, available: true, features: ['PICU', 'Neonatal', 'Ventilator', 'ICU Nurse'] },
-    { id: 'MP-NGO-001', name: 'LifeSave NGO Ambulance', provider: 'LifeSave Foundation', type: 'Basic Life Support', rating: 4.6, trips: 890, pricePerKm: 15, basePrice: 100, responseTime: 10, contact: '+91-9876543213', lat: baseLat - 0.009, lng: baseLng - 0.004, available: true, features: ['Free for BPL', 'Basic First Aid', 'EMT'] },
-    { id: 'MP-AIR-001', name: 'AirMed Helicopter', provider: 'AirMed Services', type: 'Air Ambulance', rating: 5.0, trips: 450, pricePerKm: 200, basePrice: 15000, responseTime: 12, contact: '+91-9876543214', lat: baseLat + 0.015, lng: baseLng + 0.012, available: true, features: ['ICU in Air', 'Doctor', 'Ventilator', 'Fast'] },
-    { id: 'MP-BLS-002', name: 'QuickAid BLS', provider: 'QuickAid Medical', type: 'Basic Life Support', rating: 4.5, trips: 1200, pricePerKm: 28, basePrice: 300, responseTime: 7, contact: '+91-9876543215', lat: baseLat + 0.006, lng: baseLng - 0.011, available: false, features: ['Oxygen', 'Stretcher', 'EMT Certified'] },
-  ];
-  const liveMerged = marketplace.map(m => {
-    const liveMatch = Object.values({ ...ambulances, ...virtualAmbulances }).find(a => a.unitId === m.id);
-    if (liveMatch) return { ...m, available: liveMatch.available, lat: liveMatch.location?.lat || m.lat, lng: liveMatch.location?.lng || m.lng };
-    return m;
-  });
-  res.json(liveMerged);
+app.get('/api/marketplace/ambulances', async (req, res) => {
+  try {
+    const { lat, lng, radiusKm } = req.query;
+    const baseLat = parseFloat(lat);
+    const baseLng = parseFloat(lng);
+    const hasOrigin = Number.isFinite(baseLat) && Number.isFinite(baseLng);
+    const maxRadiusKm = Number.isFinite(parseFloat(radiusKm)) ? parseFloat(radiusKm) : null;
+
+    const { Ambulance: AmbModel } = require('./utils/db');
+    const dbRecords = await AmbModel.findAll({
+      where: {
+        is_active: true,
+        verification_status: { [Op.in]: ['APPROVED', 'VERIFIED'] }
+      },
+      order: [['createdAt', 'DESC']]
+    });
+
+    const livePool = Object.values({ ...ambulances, ...virtualAmbulances });
+    const units = (dbRecords || [])
+      .filter(a => a && a.vehicleNo)
+      .map(a => {
+        const plain = typeof a.toJSON === 'function' ? a.toJSON() : a;
+        const liveMatch = livePool.find(
+          l => String(l.unitId || '').toLowerCase() === String(plain.vehicleNo || '').toLowerCase() || String(l.id) === String(plain.id)
+        );
+        const unitLat = liveMatch?.location?.lat ?? plain.latitude;
+        const unitLng = liveMatch?.location?.lng ?? plain.longitude;
+        if (!Number.isFinite(unitLat) || !Number.isFinite(unitLng)) return null;
+
+        const distKm = hasOrigin ? calcDist({ lat: baseLat, lng: baseLng }, { lat: unitLat, lng: unitLng }) : null;
+        if (hasOrigin && maxRadiusKm !== null && distKm > maxRadiusKm) return null;
+
+        let checklist = [];
+        try {
+          checklist = typeof plain.equipment_checklist === 'string' ? JSON.parse(plain.equipment_checklist) : (plain.equipment_checklist || []);
+        } catch (e) {}
+
+        return {
+          id: plain.id,
+          unitId: plain.vehicleNo,
+          name: `${plain.vehicleNo} (${plain.type || 'BLS'})`,
+          provider: plain.station_name || plain.driverName || 'Registered Fleet Unit',
+          driverName: plain.driverName,
+          type: plain.type || 'BLS',
+          contact: plain.contactInfo || '',
+          lat: unitLat,
+          lng: unitLng,
+          distanceKm: distKm !== null ? parseFloat(distKm.toFixed(2)) : null,
+          responseTime: distKm !== null ? Math.max(1, Math.round((distKm / 40) * 60)) : null,
+          available: liveMatch ? liveMatch.available !== false : true,
+          online: Boolean(liveMatch),
+          verification_status: plain.verification_status,
+          features: Array.isArray(checklist) && checklist.length > 0 ? checklist : [plain.type || 'BLS', 'Registered Crew']
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+
+    return res.json(units);
+  } catch (err) {
+    console.error('[MARKETPLACE ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to load verified ambulance marketplace' });
+  }
 });
 
 // ─── LIVE TELEMETRY COMMAND LINK ACTIVE REQUESTS ──────────────────────────────
@@ -4242,10 +4432,12 @@ async function startServer() {
     try {
       const { Hospital: HospitalModel, Ambulance: AmbulanceModel } = require('./utils/db');
       const seedKeywords = ['City General', 'Apollo', 'Manipal', 'Apex', 'National', 'Fortis', 'Max'];
-      const dbHospitals = await HospitalModel.findAll({ where: { is_active: true } });
+      const dbHospitals = await HospitalModel.findAll({
+        where: { is_active: true, verification_status: { [Op.in]: ['APPROVED', 'VERIFIED'] } }
+      });
       dbHospitals.forEach(h => {
         const isDemoKeyword = seedKeywords.some(kw => (h.name || '').toLowerCase().includes(kw.toLowerCase()));
-        if (!h.name || (APP_MODE !== 'pilot' && APP_MODE !== 'production' && isDemoKeyword)) return;
+        if (!h.name || !Number.isFinite(parseFloat(h.lat)) || !Number.isFinite(parseFloat(h.lng)) || (APP_MODE !== 'pilot' && APP_MODE !== 'production' && isDemoKeyword)) return;
         const registryKey = `registry_${h.id}`;
         // Only create registry entry if no live socket is already registered for this hospital
         const alreadyLive = Object.values(hospitals).some(lh => lh.id === h.id && !lh._isRegistryEntry);
@@ -4270,14 +4462,17 @@ async function startServer() {
       });
       console.log(`[ENTERPRISE DB] Pre-loaded ${Object.keys(hospitals).length} registered hospitals into memory registry.`);
 
-      const dbAmbulances = await AmbulanceModel.findAll({ where: { is_active: true } });
+      const dbAmbulances = await AmbulanceModel.findAll({
+        where: { is_active: true, verification_status: { [Op.in]: ['APPROVED', 'VERIFIED'] } }
+      });
       dbAmbulances.forEach(a => {
         if (!a.vehicleNo || a.vehicleNo.toUpperCase().startsWith('AMB-')) return;
+        const ambLat = parseFloat(a.latitude !== undefined && a.latitude !== null ? a.latitude : a.lat);
+        const ambLng = parseFloat(a.longitude !== undefined && a.longitude !== null ? a.longitude : a.lng);
+        if (!Number.isFinite(ambLat) || !Number.isFinite(ambLng) || (ambLat === 0 && ambLng === 0)) return;
         const registryKey = `registry_amb_${a.id}`;
         const alreadyLive = Object.values(ambulances).some(la => la.unitId === a.vehicleNo && !la._isRegistryEntry);
         if (!alreadyLive) {
-          const ambLat = parseFloat(a.latitude || a.lat) || 18.5204;
-          const ambLng = parseFloat(a.longitude || a.lng) || 73.8567;
           ambulances[registryKey] = {
             id: a.id,
             unitId: a.vehicleNo || a.id,
@@ -4305,6 +4500,32 @@ async function startServer() {
         console.log(`\n🚑  Emergency Care Server running on http://0.0.0.0:${PORT}`);
         console.log(`📡  Socket.io ready for real-time connections\n`);
       });
+
+      // Continuous backend agent: retry pending requests that had no units within 10 km
+      const continuousDispatchMonitor = setInterval(async () => {
+        const now = Date.now();
+        const { dispatchTiered } = require('./services/dispatchAgent');
+        for (const req of Object.values(activeRequests)) {
+          if (
+            req &&
+            req.status === 'no_units_in_10km' &&
+            !req._retryingDispatch &&
+            req.userLocation &&
+            now - (req.createdAt || now) < 10 * 60 * 1000
+          ) {
+            req._retryingDispatch = true;
+            req.status = 'pending_ambulance';
+            try {
+              await dispatchTiered(req.id, req.userLocation.lat, req.userLocation.lng, io, ambulances, activeRequests);
+            } catch (retryErr) {
+              console.warn('[CONTINUOUS DISPATCH MONITOR]', retryErr.message);
+            } finally {
+              req._retryingDispatch = false;
+            }
+          }
+        }
+      }, 12000);
+      if (continuousDispatchMonitor.unref) continuousDispatchMonitor.unref();
     }
 
     // 4. Set up Data Retention Policy Scheduled Job (Runs once a day)

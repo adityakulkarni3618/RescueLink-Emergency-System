@@ -64,7 +64,10 @@ export default function VerificationPanel({ token, socket }) {
     }
   };
 
+  const [rejectReasons, setRejectReasons] = useState({});
+
   const handleReject = async (unitId, unitType) => {
+    const reason = (rejectReasons[unitId] || '').trim() || 'Invalid or incomplete credentials';
     try {
       const res = await fetch(`${SERVER_URL}/api/admin/reject-unit`, {
         method: 'POST',
@@ -72,7 +75,7 @@ export default function VerificationPanel({ token, socket }) {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ unitId, unitType, reason: 'Invalid or incomplete credentials' })
+        body: JSON.stringify({ unitId, unitType, reason })
       });
       const data = await res.json();
       if (data.success) {
@@ -83,6 +86,15 @@ export default function VerificationPanel({ token, socket }) {
       }
     } catch (err) {
       setActionMessage({ type: 'error', text: 'Rejection request failed' });
+    }
+  };
+
+  const formatList = (val) => {
+    try {
+      const arr = typeof val === 'string' ? JSON.parse(val) : val;
+      return Array.isArray(arr) && arr.length > 0 ? arr.join(', ') : (val || 'None listed');
+    } catch {
+      return val || 'None listed';
     }
   };
 
@@ -124,12 +136,27 @@ export default function VerificationPanel({ token, socket }) {
             ) : (
               pendingAmbulances.map(amb => (
                 <div key={amb.id} style={{ background: '#0c203b', padding: '12px', borderRadius: '6px', marginBottom: '12px', border: '1px solid rgba(255,184,0,0.3)' }}>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px', color: '#ffffff' }}>{amb.vehicleNo} ({amb.type || 'BLS'})</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ fontWeight: 'bold', fontSize: '16px', color: '#ffffff' }}>{amb.vehicleNo} ({amb.type || 'BLS'})</div>
+                    <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '4px', background: amb.verification_status === 'REJECTED' ? '#ff333322' : '#ffb80022', color: amb.verification_status === 'REJECTED' ? '#ff6666' : '#ffb800' }}>
+                      {amb.verification_status || 'PENDING'}
+                    </span>
+                  </div>
                   <div style={{ fontSize: '13px', color: '#a0c4d6', margin: '4px 0' }}>Driver: {amb.driverName} | Contact: {amb.contactInfo}</div>
-                  <div style={{ fontSize: '12px', color: '#7f8c8d' }}>Station: {amb.station_name || 'Central'} | License: {amb.license_number || 'N/A'}</div>
-                  <div style={{ fontSize: '12px', color: '#00c8ff', margin: '4px 0' }}>Coords: [{amb.latitude || 12.9716}, {amb.longitude || 77.5946}]</div>
+                  <div style={{ fontSize: '12px', color: '#8ea8ba' }}>Station: {amb.station_name || 'Unassigned'} | License: {amb.license_number || 'N/A'} {amb.license_expiry ? `(Exp: ${amb.license_expiry})` : ''}</div>
+                  <div style={{ fontSize: '12px', color: '#8ea8ba', marginTop: '2px' }}>Oxygen: {amb.oxygen_capacity_liters || 0}L | Equipment: {formatList(amb.equipment_checklist)}</div>
+                  <div style={{ fontSize: '12px', color: (amb.latitude != null && amb.longitude != null) ? '#00c8ff' : '#ff6666', margin: '4px 0' }}>
+                    GPS Coords: {(amb.latitude != null && amb.longitude != null) ? `[${amb.latitude}, ${amb.longitude}]` : '⚠️ Missing Location'}
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Rejection reason (if rejecting)..."
+                    value={rejectReasons[amb.id] || ''}
+                    onChange={(e) => setRejectReasons(prev => ({ ...prev, [amb.id]: e.target.value }))}
+                    style={{ width: '100%', boxSizing: 'border-box', marginTop: '6px', padding: '6px 8px', fontSize: '12px', background: '#071426', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '4px', color: '#e0f7fc' }}
+                  />
                   
-                  <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+                  <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
                     <button onClick={() => handleApprove(amb.id, 'ambulance')} style={{ flex: 1, background: '#00ff8822', border: '1px solid #00ff88', color: '#00ff88', padding: '8px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
                       ✓ Approve Unit
                     </button>
@@ -152,12 +179,28 @@ export default function VerificationPanel({ token, socket }) {
             ) : (
               pendingHospitals.map(hosp => (
                 <div key={hosp.id} style={{ background: '#0c203b', padding: '12px', borderRadius: '6px', marginBottom: '12px', border: '1px solid rgba(0,255,136,0.3)' }}>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px', color: '#ffffff' }}>{hosp.name}</div>
-                  <div style={{ fontSize: '13px', color: '#a0c4d6', margin: '4px 0' }}>Contact: {hosp.contact_number} | License: {hosp.license_number || 'N/A'}</div>
-                  <div style={{ fontSize: '12px', color: '#7f8c8d' }}>Address: {hosp.address || `${hosp.city || ''}, ${hosp.state || ''}`}</div>
-                  <div style={{ fontSize: '12px', color: '#00c8ff', margin: '4px 0' }}>Coords: [{hosp.lat}, {hosp.lng}] | Beds: {hosp.total_beds} (ICU: {hosp.icu_beds})</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ fontWeight: 'bold', fontSize: '16px', color: '#ffffff' }}>{hosp.name}</div>
+                    <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '4px', background: hosp.verification_status === 'REJECTED' ? '#ff333322' : '#00ff8822', color: hosp.verification_status === 'REJECTED' ? '#ff6666' : '#00ff88' }}>
+                      {hosp.verification_status || 'PENDING'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#a0c4d6', margin: '4px 0' }}>Contact: {hosp.contact_number} | Email: {hosp.email || 'N/A'}</div>
+                  <div style={{ fontSize: '12px', color: '#8ea8ba' }}>License: {hosp.license_number || 'N/A'} | Accreditation: {hosp.accreditation_id || 'N/A'} | Tier: {hosp.trauma_tier || 'N/A'}</div>
+                  <div style={{ fontSize: '12px', color: '#8ea8ba', marginTop: '2px' }}>Address: {hosp.address || `${hosp.city || ''}, ${hosp.state || ''}` || 'N/A'}</div>
+                  <div style={{ fontSize: '12px', color: (hosp.lat != null && hosp.lng != null) ? '#00c8ff' : '#ff6666', margin: '4px 0' }}>
+                    GPS Coords: {(hosp.lat != null && hosp.lng != null) ? `[${hosp.lat}, ${hosp.lng}]` : '⚠️ Missing Location'} | Beds: {hosp.total_beds} (ICU: {hosp.icu_beds}, Vent: {hosp.ventilators || 0})
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#8ea8ba' }}>Departments: {formatList(hosp.departments)}</div>
+                  <input
+                    type="text"
+                    placeholder="Rejection reason (if rejecting)..."
+                    value={rejectReasons[hosp.id] || ''}
+                    onChange={(e) => setRejectReasons(prev => ({ ...prev, [hosp.id]: e.target.value }))}
+                    style={{ width: '100%', boxSizing: 'border-box', marginTop: '6px', padding: '6px 8px', fontSize: '12px', background: '#071426', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '4px', color: '#e0f7fc' }}
+                  />
                   
-                  <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+                  <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
                     <button onClick={() => handleApprove(hosp.id, 'hospital')} style={{ flex: 1, background: '#00ff8822', border: '1px solid #00ff88', color: '#00ff88', padding: '8px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
                       ✓ Approve Hospital
                     </button>

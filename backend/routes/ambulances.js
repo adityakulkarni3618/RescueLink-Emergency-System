@@ -66,11 +66,13 @@ router.get('/', async (req, res) => {
       list = [];
     }
 
-    // Strict Filter: Never return hardcoded demo ambulances
+    // Strict Filter: Never return hardcoded demo or unapproved ambulances
     list = list.filter(a => {
       if (!a || !a.vehicleNo) return false;
       const vNo = String(a.vehicleNo).toUpperCase();
-      return !SEED_AMBULANCE_PREFIXES.some(pfx => vNo.startsWith(pfx.toUpperCase()));
+      if (SEED_AMBULANCE_PREFIXES.some(pfx => vNo.startsWith(pfx.toUpperCase()))) return false;
+      const verifiedStatus = String(a.verification_status || '').toUpperCase();
+      return (a.is_active === true || a.is_active === 1) && ['APPROVED', 'VERIFIED'].includes(verifiedStatus);
     }).map(sanitizeEntity);
 
     return res.json(list);
@@ -85,9 +87,15 @@ router.get('/', async (req, res) => {
  * @desc Public/Manual registration portal for ambulances
  */
 router.post('/register', async (req, res) => {
-  const { vehicleNo, type, driverName, contactInfo, password, ownerId } = req.body;
+  const { vehicleNo, type, driverName, contactInfo, password, ownerId, lat, lng, latitude, longitude, stationName, station_name } = req.body;
   if (!vehicleNo || !driverName || !password) {
     return res.status(400).json({ error: 'Vehicle number, Driver Name, and Password are required' });
+  }
+
+  const parsedLat = parseFloat(latitude !== undefined ? latitude : lat);
+  const parsedLng = parseFloat(longitude !== undefined ? longitude : lng);
+  if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng) || (parsedLat === 0 && parsedLng === 0)) {
+    return res.status(400).json({ error: 'Valid base station location (lat, lng) is required' });
   }
 
   try {
@@ -104,7 +112,11 @@ router.post('/register', async (req, res) => {
       contactInfo: contactInfo || '',
       password: hashedPassword,
       ownerId: ownerId || null,
-      is_active: false
+      latitude: parsedLat,
+      longitude: parsedLng,
+      station_name: stationName || station_name || 'Base Station',
+      is_active: false,
+      verification_status: 'PENDING'
     });
 
     console.log(`[REGISTRY] New ambulance registered manually: ${ambulance.vehicleNo} (${ambulance.id})`);
