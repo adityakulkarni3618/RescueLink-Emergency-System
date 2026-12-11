@@ -277,8 +277,17 @@ router.post('/:id/change-password', verifyToken(['paramedic', 'ambulance', 'city
       if (!valid) return res.status(401).json({ error: 'Current password is incorrect' });
     }
 
-    amb.password = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    amb.password = hashedPassword;
     await amb.save();
+
+    const { User } = require('../utils/db');
+    const normalizedEmail = `${amb.vehicleNo.replace(/[\s\-]+/g, '').toLowerCase()}@rescuelink.com`;
+    const linkedDriver = await User.findOne({ where: { email: normalizedEmail } }).catch(() => null);
+    if (linkedDriver) {
+      linkedDriver.password = hashedPassword;
+      await linkedDriver.save().catch(() => {});
+    }
 
     await AuditLog.create({
       user_id: amb.id,

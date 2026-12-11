@@ -218,4 +218,62 @@ router.post('/reject-unit', verifyToken(['city_admin']), async (req, res) => {
   }
 });
 
+/**
+ * @route POST /api/admin/reset-unit-mfa
+ * @desc War Room Admin resets stale or lost 2FA secret so unit can re-scan QR once on next login
+ */
+router.post('/reset-unit-mfa', verifyToken(['city_admin']), async (req, res) => {
+  const { unitId, unitType } = req.body;
+  if (!unitId || !unitType) {
+    return res.status(400).json({ error: 'unitId and unitType (ambulance|hospital) are required' });
+  }
+
+  try {
+    if (unitType === 'ambulance') {
+      const amb = await Ambulance.findByPk(unitId);
+      if (!amb) return res.status(404).json({ error: 'Ambulance record not found' });
+      amb.totp_secret = null;
+      await amb.save();
+      const normalizedEmail = `${amb.vehicleNo.replace(/[\s\-]+/g, '').toLowerCase()}@rescuelink.com`;
+      const user = await User.findOne({ where: { email: normalizedEmail } });
+      if (user) {
+        user.totp_secret = null;
+        user.backup_codes = [];
+        await user.save();
+      }
+      await AuditLog.create({
+        user_id: req.user.id,
+        action: 'ADMIN_RESET_UNIT_MFA',
+        resource: 'Ambulance',
+        resource_id: amb.id,
+        details: { vehicleNo: amb.vehicleNo, resetBy: req.user.email }
+      });
+      return res.json({ success: true, message: `2FA reset for Ambulance ${amb.vehicleNo}. Crew will scan a fresh QR on next login.` });
+    } else if (unitType === 'hospital') {
+      const hospital = await Hospital.findByPk(unitId);
+      if (!hospital) return res.status(404).json({ error: 'Hospital record not found' });
+      hospital.totp_secret = null;
+      await hospital.save();
+      const users = await User.findAll({ where: { hospital_id: hospital.id } });
+      for (const u of users) {
+        u.totp_secret = null;
+        u.backup_codes = [];
+        await u.save();
+      }
+      await AuditLog.create({
+        user_id: req.user.id,
+        action: 'ADMIN_RESET_UNIT_MFA',
+        resource: 'Hospital',
+        resource_id: hospital.id,
+        details: { name: hospital.name, resetBy: req.user.email }
+      });
+      return res.json({ success: true, message: `2FA reset for Hospital ${hospital.name}. Admin will scan a fresh QR on next login.` });
+    }
+    return res.status(400).json({ error: 'Invalid unitType' });
+  } catch (err) {
+    console.error('[VERIFICATION MFA RESET ERROR]', err);
+    return res.status(500).json({ error: 'Failed to reset unit 2FA' });
+  }
+});
+
 module.exports = router;
