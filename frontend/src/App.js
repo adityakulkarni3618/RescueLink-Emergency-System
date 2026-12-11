@@ -894,7 +894,7 @@ function RoleSelector({ onSelect }) {
 }
 
 /* ─── MFA Setup Screen Component ────────────────────────────────────────── */
-function MfaSetupScreen({ setupToken, onComplete, onCancel }) {
+function MfaSetupScreen({ setupToken, pendingApproval = false, onComplete, onCancel }) {
   const [qrCode, setQrCode] = useState('');
   const [tempSecret, setTempSecret] = useState('');
   const [code, setCode] = useState('');
@@ -1001,8 +1001,10 @@ function MfaSetupScreen({ setupToken, onComplete, onCancel }) {
 
         {backupCodes.length > 0 ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <div style={{ padding: 12, background: 'rgba(255,184,0,0.1)', border: '1px solid rgba(255,184,0,0.4)', borderRadius: 6, color: '#ffb800', fontSize: 13, textAlign: 'center' }}>
-              ⚠️ WARNING: Save these recovery codes somewhere safe! They won't be shown again.
+            <div style={{ padding: 12, background: pendingApproval ? 'rgba(255,184,0,0.12)' : 'rgba(0,255,136,0.1)', border: `1px solid ${pendingApproval ? 'rgba(255,184,0,0.45)' : 'rgba(0,255,136,0.4)'}`, borderRadius: 6, color: pendingApproval ? '#ffb800' : '#00ff88', fontSize: 13, textAlign: 'center' }}>
+              {pendingApproval
+                ? '✅ One-time 2FA scan complete! Your registration is still awaiting War Room Admin approval.'
+                : '⚠️ WARNING: Save these recovery codes somewhere safe! They will not be shown again.'}
             </div>
 
             <div style={{
@@ -1291,8 +1293,10 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
   const [regTempSecret, setRegTempSecret] = useState(() => localStorage.getItem(`draft_${defaultRole}_regTempSecret`) || '');
   const [regSetupToken, setRegSetupToken] = useState('');
   const [regStatus, setRegStatus] = useState('');
+  const [regBackupCodes, setRegBackupCodes] = useState([]);
   const [locatingGps, setLocatingGps] = useState(false);
   const [regVerifyCode, setRegVerifyCode] = useState('');
+  const [resetMfaOnReset, setResetMfaOnReset] = useState(false);
 
   const captureRegistrationGps = (target) => {
     if (!navigator.geolocation) {
@@ -1349,7 +1353,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
       const data = await res.json();
       if (res.ok) {
         setSentOtp(true);
-        setMessage(`${data.message} (DEMO Verification Code: ${data.mockOtp})`);
+        const codeHint = data.devOtp || data.mockOtp;
+        setMessage(codeHint ? `${data.message} (DEV OTP: ${codeHint})` : data.message);
       } else {
         setError(data.error || 'Failed to send verification code');
       }
@@ -1369,20 +1374,21 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
       const res = await fetch(`${SERVER_URL}/api/auth/reset-password-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ method: recoveryMethod, contact: recoveryContact, otp: otpCode, newPassword })
+        body: JSON.stringify({ method: recoveryMethod, contact: recoveryContact, otp: otpCode, newPassword, resetMfa: resetMfaOnReset })
       });
       const data = await res.json();
       if (res.ok) {
-        setMessage('Password updated successfully! Redirecting to login...');
+        setMessage(data.message || 'Password updated successfully! Redirecting to login...');
         setTimeout(() => {
           setIsForgotPassword(false);
           setSentOtp(false);
           setRecoveryContact('');
           setOtpCode('');
           setNewPassword('');
+          setResetMfaOnReset(false);
           setError('');
           setMessage('');
-        }, 2000);
+        }, 2200);
       } else {
         setError(data.error || 'Password reset failed');
       }
@@ -1411,7 +1417,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
 
       if (response.status === 403 && data.requiresMfaSetup) {
         if (onMfaSetup) {
-          onMfaSetup(data.setupToken);
+          onMfaSetup(data.setupToken, Boolean(data.pendingApproval));
         }
         setLoading(false);
         return;
@@ -1565,6 +1571,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
           ? '2FA setup complete! Registration sent to War Room Admin for verification.'
           : '2FA setup complete! You can now log in securely.'
       );
+      setRegBackupCodes(Array.isArray(enableData.backupCodes) ? enableData.backupCodes : []);
       clearDraft();
       setRegQrCode('');
       setRegTempSecret('');
@@ -1646,15 +1653,30 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
             <h3 style={{ fontFamily: "'Orbitron'", color: (regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital') ? '#ffb800' : '#00ff88', fontSize: 16, margin: '8px 0', fontWeight: 'bold' }}>
               {(regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital') ? 'PENDING WAR ROOM VERIFICATION' : 'REGISTRATION SUCCESSFUL'}
             </h3>
-            <p style={{ color: 'rgba(160,200,255,0.8)', fontSize: 12, lineHeight: 1.5, marginBottom: 12 }}>
+            <p style={{ color: 'rgba(160,200,255,0.8)', fontSize: 12, lineHeight: 1.5, marginBottom: 8 }}>
               {(regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital')
-                ? 'Two-factor authentication is configured. Your credentials, license details, and physical GPS location are now in the War Room verification queue. Your unit will appear on the live RescueLink network once approved by City Admin.'
+                ? 'Two-factor authentication is configured (one-time setup). Your credentials, license details, and physical GPS location are now in the War Room verification queue.'
                 : 'Your two-factor authentication has been successfully configured.'}
             </p>
+            {regBackupCodes.length > 0 && (
+              <div style={{ width: '100%', padding: 12, background: 'rgba(255,184,0,0.08)', border: '1px solid rgba(255,184,0,0.35)', borderRadius: 8 }}>
+                <div style={{ fontSize: 10, color: '#ffb800', fontFamily: "'Share Tech Mono'", marginBottom: 8 }}>
+                  ⚠️ SAVE RECOVERY BACKUP CODES (IF YOU LOSE YOUR AUTHENTICATOR)
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  {regBackupCodes.map((c, idx) => (
+                    <div key={idx} style={{ fontFamily: "'Share Tech Mono'", fontSize: 12, color: '#fff', background: 'rgba(0,0,0,0.35)', padding: '4px 6px', borderRadius: 4 }}>
+                      {c}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <button
               onClick={() => {
                 setIsSignupSuccess(false);
                 setIsRegister(false);
+                setRegBackupCodes([]);
                 setRegStatus('');
                 setMessage('');
                 setError('');
@@ -1695,23 +1717,23 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                 <div style={{ display: 'flex', gap: 16, background: 'rgba(0,200,255,0.03)', border: '1px solid rgba(0,200,255,0.1)', padding: '10px 14px', borderRadius: 6 }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, cursor: 'pointer', color: '#fff' }}>
                     <input type="radio" checked={recoveryMethod === 'email'} onChange={() => { setRecoveryMethod('email'); setRecoveryContact(''); }} style={{ accentColor: '#00c8ff' }} />
-                    Email Address
+                    Email / Reg No. / Plate
                   </label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, cursor: 'pointer', color: '#fff' }}>
                     <input type="radio" checked={recoveryMethod === 'mobile'} onChange={() => { setRecoveryMethod('mobile'); setRecoveryContact(''); }} style={{ accentColor: '#00c8ff' }} />
-                    Mobile Number
+                    Mobile Number (SMS)
                   </label>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>
-                    {recoveryMethod === 'email' ? 'EMAIL ADDRESS' : 'MOBILE PHONE NUMBER'}
+                    {recoveryMethod === 'email' ? 'REGISTERED EMAIL / HOSPITAL REG NO. / VEHICLE NO.' : 'REGISTERED MOBILE PHONE NUMBER'}
                   </label>
                   <input
-                    type={recoveryMethod === 'email' ? 'email' : 'text'}
+                    type="text"
                     value={recoveryContact}
                     onChange={(e) => setRecoveryContact(e.target.value)}
                     required
-                    placeholder={recoveryMethod === 'email' ? 'e.g. user@rescuelink.com' : 'e.g. +919988776655'}
+                    placeholder={recoveryMethod === 'email' ? 'e.g. admin@hospital.com or REG-1234' : 'e.g. +919876543210'}
                     className="rl-input"
                     style={{ width: '100%', boxSizing: 'border-box' }}
                   />
@@ -1755,6 +1777,15 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                     </button>
                   </div>
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: '#ffb800', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={resetMfaOnReset}
+                    onChange={(e) => setResetMfaOnReset(e.target.checked)}
+                    style={{ width: 14, height: 14, accentColor: '#ffb800' }}
+                  />
+                  <span>Also reset lost/unscanned 2FA Authenticator (scan fresh QR once on next login)</span>
+                </label>
                 <button type="submit" disabled={loading} className="rl-btn-primary" style={{ width: '100%', marginTop: 8 }}>
                   {loading ? 'SAVING...' : 'VERIFY & RESET PASSWORD →'}
                 </button>
@@ -1783,9 +1814,31 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
               <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>
-                    {defaultRole === 'ambulance' ? 'VEHICLE ID / EMAIL' : 'EMAIL ADDRESS'}
+                    {defaultRole === 'ambulance'
+                      ? 'AMBULANCE VEHICLE PLATE NO.'
+                      : defaultRole === 'hospital'
+                        ? 'HOSPITAL REG NO. OR ADMIN EMAIL'
+                        : defaultRole === 'user'
+                          ? 'PATIENT EMAIL OR MOBILE NUMBER'
+                          : 'WAR ROOM ADMIN EMAIL'}
                   </label>
-                  <input type="text" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={defaultRole === 'ambulance' ? 'e.g. KA-01-EQ-9999' : 'user@gmail.com'} required className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                  <input
+                    type="text"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={
+                      defaultRole === 'ambulance'
+                        ? 'e.g. KA-01-EQ-9999'
+                        : defaultRole === 'hospital'
+                          ? 'Reg No. (REG-1234) or user@gmail.com'
+                          : defaultRole === 'user'
+                            ? 'user@gmail.com or 9876543210'
+                            : 'user@gmail.com'
+                    }
+                    required
+                    className="rl-input"
+                    style={{ width: '100%', boxSizing: 'border-box' }}
+                  />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>PASSWORD</label>
@@ -3057,6 +3110,7 @@ export default function App() {
 
   // MFA Setup and Verification States
   const [mfaSetupToken, setMfaSetupToken] = useState(null);
+  const [mfaSetupPendingApproval, setMfaSetupPendingApproval] = useState(false);
   const [mfaVerifyToken, setMfaVerifyToken] = useState(null);
 
   useEffect(() => {
@@ -3235,8 +3289,15 @@ export default function App() {
         <style>{styles}</style>
         <MfaSetupScreen
           setupToken={mfaSetupToken}
-          onComplete={() => setMfaSetupToken(null)}
-          onCancel={() => setMfaSetupToken(null)}
+          pendingApproval={mfaSetupPendingApproval}
+          onComplete={() => {
+            setMfaSetupToken(null);
+            setMfaSetupPendingApproval(false);
+          }}
+          onCancel={() => {
+            setMfaSetupToken(null);
+            setMfaSetupPendingApproval(false);
+          }}
         />
         <ThemeSwitcher />
       </div>
@@ -3287,7 +3348,10 @@ export default function App() {
             <LoginScreen
               defaultRole="ambulance"
               onLoginSuccess={handleLoginSuccess}
-              onMfaSetup={(setupToken) => setMfaSetupToken(setupToken)}
+              onMfaSetup={(setupToken, isPending) => {
+                setMfaSetupToken(setupToken);
+                setMfaSetupPendingApproval(Boolean(isPending));
+              }}
               onMfaVerify={(mfaToken) => setMfaVerifyToken(mfaToken)}
               onClose={() => { setLoginTargetRole(null); }}
               defaultIsRegister={isRegisterMode}
@@ -3311,7 +3375,10 @@ export default function App() {
             <LoginScreen
               defaultRole="hospital"
               onLoginSuccess={handleLoginSuccess}
-              onMfaSetup={(setupToken) => setMfaSetupToken(setupToken)}
+              onMfaSetup={(setupToken, isPending) => {
+                setMfaSetupToken(setupToken);
+                setMfaSetupPendingApproval(Boolean(isPending));
+              }}
               onMfaVerify={(mfaToken) => setMfaVerifyToken(mfaToken)}
               onClose={() => { setLoginTargetRole(null); }}
               defaultIsRegister={isRegisterMode}
@@ -3333,7 +3400,10 @@ export default function App() {
           <LoginScreen
             defaultRole={loginTargetRole}
             onLoginSuccess={handleLoginSuccess}
-            onMfaSetup={(setupToken) => setMfaSetupToken(setupToken)}
+            onMfaSetup={(setupToken, isPending) => {
+              setMfaSetupToken(setupToken);
+              setMfaSetupPendingApproval(Boolean(isPending));
+            }}
             onMfaVerify={(mfaToken) => setMfaVerifyToken(mfaToken)}
             onClose={() => { setLoginTargetRole(null); window.location.hash = ''; }}
             defaultIsRegister={isRegisterMode}

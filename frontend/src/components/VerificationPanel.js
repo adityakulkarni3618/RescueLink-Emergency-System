@@ -7,24 +7,50 @@ const SERVER_URL = API_BASE_URL;
 export default function VerificationPanel({ token, socket }) {
   const [pendingAmbulances, setPendingAmbulances] = useState([]);
   const [pendingHospitals, setPendingHospitals] = useState([]);
+  const [verifiedAmbulances, setVerifiedAmbulances] = useState([]);
+  const [verifiedHospitals, setVerifiedHospitals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionMessage, setActionMessage] = useState(null);
 
   const fetchPendingUnits = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${SERVER_URL}/api/admin/pending-verifications`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const data = await res.json();
+      const [pendRes, hospRes, ambRes] = await Promise.all([
+        fetch(`${SERVER_URL}/api/admin/pending-verifications`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${SERVER_URL}/api/hospitals`),
+        fetch(`${SERVER_URL}/api/ambulances`)
+      ]);
+      const data = await pendRes.json();
       if (data.success) {
         setPendingAmbulances(data.pendingAmbulances || []);
         setPendingHospitals(data.pendingHospitals || []);
       }
+      const hList = await hospRes.json();
+      if (Array.isArray(hList)) setVerifiedHospitals(hList);
+      const aList = await ambRes.json();
+      if (Array.isArray(aList)) setVerifiedAmbulances(aList);
     } catch (err) {
       console.error('[VERIFICATION UI] Fetch error:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResetUnitMfa = async (unitId, unitType, label) => {
+    try {
+      const res = await fetch(`${SERVER_URL}/api/admin/reset-unit-mfa`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ unitId, unitType })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage({ type: 'success', text: data.message });
+      } else {
+        setActionMessage({ type: 'error', text: data.error || `Failed to reset 2FA for ${label}` });
+      }
+    } catch (err) {
+      setActionMessage({ type: 'error', text: 'Failed to reset unit 2FA' });
     }
   };
 
@@ -214,6 +240,47 @@ export default function VerificationPanel({ token, socket }) {
           </div>
         </div>
       )}
+
+      {/* Approved Units 2FA Recovery Console */}
+      <div style={{ marginTop: '24px', background: '#08162b', padding: '16px', borderRadius: '8px', border: '1px solid rgba(0,200,255,0.18)' }}>
+        <h3 style={{ margin: '0 0 12px 0', color: '#00c8ff', fontSize: '14px' }}>
+          🔐 ACTIVE VERIFIED UNITS & 2FA AUTHENTICATOR RESET ({verifiedAmbulances.length} Ambulances · {verifiedHospitals.length} Hospitals)
+        </h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {verifiedAmbulances.map(a => (
+              <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#0c203b', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <div>
+                  <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#fff' }}>{a.vehicleNo} ({a.type || 'BLS'})</div>
+                  <div style={{ fontSize: '11px', color: '#8ea8ba' }}>{a.driverName} • {a.station_name || 'Verified'}</div>
+                </div>
+                <button
+                  onClick={() => handleResetUnitMfa(a.id, 'ambulance', a.vehicleNo)}
+                  style={{ background: '#ffb80022', border: '1px solid #ffb800', color: '#ffb800', padding: '5px 10px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
+                >
+                  ↺ Reset 2FA QR
+                </button>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {verifiedHospitals.map(h => (
+              <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#0c203b', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <div>
+                  <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#fff' }}>{h.name}</div>
+                  <div style={{ fontSize: '11px', color: '#8ea8ba' }}>Reg: {h.license_number || 'N/A'} • {h.email || h.contact_number || ''}</div>
+                </div>
+                <button
+                  onClick={() => handleResetUnitMfa(h.id, 'hospital', h.name)}
+                  style={{ background: '#ffb80022', border: '1px solid #ffb800', color: '#ffb800', padding: '5px 10px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
+                >
+                  ↺ Reset 2FA QR
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

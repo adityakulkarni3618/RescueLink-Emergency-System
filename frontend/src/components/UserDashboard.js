@@ -125,15 +125,63 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
     const sessionUserStr = sessionStorage.getItem('rescuelink_user');
     let name = '';
     let mobile = '';
+    let bloodGroup = '';
+    let allergies = '';
+    let chronicConditions = '';
+    let abhaNumber = '';
+    let emergencyContactPhone = '';
+    let isGuest = false;
     if (sessionUserStr) {
       try {
         const u = JSON.parse(sessionUserStr);
         name = u.name || '';
         mobile = u.mobile || '';
+        bloodGroup = u.blood_group || '';
+        allergies = u.allergies || '';
+        chronicConditions = u.chronic_conditions || '';
+        abhaNumber = u.abha_number || '';
+        emergencyContactPhone = u.emergency_contact_phone || '';
+        isGuest = Boolean(u.isGuest);
       } catch (e) {}
     }
-    return { name, age: '', condition: '', bloodGroup: '', mobile };
+    return { name, age: '', condition: '', bloodGroup, mobile, allergies, chronicConditions, abhaNumber, emergencyContactPhone, isGuest };
   });
+
+  // Automatically hydrate full registered patient medical profile so SOS uses stored data immediately
+  useEffect(() => {
+    const token = sessionStorage.getItem('rescuelink_token');
+    const sessionUserStr = sessionStorage.getItem('rescuelink_user');
+    if (!token || !sessionUserStr) return;
+    try {
+      const u = JSON.parse(sessionUserStr);
+      if (u.isGuest || u.role !== 'patient') return;
+    } catch {
+      return;
+    }
+    fetch(`${SERVER_URL}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(profile => {
+        if (!profile) return;
+        setPatientData(prev => ({
+          ...prev,
+          name: profile.name || prev.name,
+          mobile: profile.mobile || prev.mobile,
+          bloodGroup: profile.blood_group || prev.bloodGroup,
+          allergies: profile.allergies || prev.allergies,
+          chronicConditions: profile.chronic_conditions || prev.chronicConditions,
+          abhaNumber: profile.abha_number || prev.abhaNumber,
+          emergencyContactName: profile.emergency_contact_name || '',
+          emergencyContactPhone: profile.emergency_contact_phone || prev.emergencyContactPhone,
+          insuranceProvider: profile.insurance_provider || '',
+          dob: profile.dob || '',
+          gender: profile.gender || '',
+          isGuest: false
+        }));
+      })
+      .catch(() => {});
+  }, []);
   const [locationHistory, setLocationHistory] = useState([]);
   const [routePath, setRoutePath] = useState(null);
   const [assignedHospitalId, setAssignedHospitalId] = useState(null);
@@ -948,12 +996,15 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       ? `SOS EMERGENCY — ${sosNotes.trim()}`
       : 'SOS EMERGENCY — IMMEDIATE DISPATCH REQUIRED';
 
+    const isRegisteredProfile = Boolean(patientData.name && !patientData.isGuest);
     socket.emit('request-ambulance', {
       userId,
       userLocation,
       ambulanceId: ambId,
       patientDetails: isSOS
-        ? { name: 'Unknown (SOS)', age: '', condition: sosConditionText, sosNotes: sosNotes.trim(), language: i18n.language, bloodGroup: '', mobile: userPhone }
+        ? (isRegisteredProfile
+            ? { ...patientData, condition: sosConditionText, sosNotes: sosNotes.trim(), language: i18n.language, mobile: userPhone }
+            : { name: 'Unknown (SOS)', age: '', condition: sosConditionText, sosNotes: sosNotes.trim(), language: i18n.language, bloodGroup: '', mobile: userPhone })
         : { ...patientData, sosNotes: sosNotes.trim(), language: i18n.language },
       isEmergency: true,
       userPhone
@@ -1273,6 +1324,34 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         {/* Sidebar */}
         <div className="sidebar-container" style={{ width: 380, background: 'rgba(3,10,28,0.95)', borderRight: '1px solid rgba(0,200,255,0.1)', display: 'flex', flexDirection: 'column', padding: '24px 24px 80px', overflowY: 'auto' }}>
           
+          {/* === PATIENT PROFILE SUMMARY BANNER === */}
+          <div style={{
+            marginBottom: 12, padding: '10px 12px', borderRadius: 10,
+            background: patientData.isGuest ? 'rgba(255,184,0,0.06)' : 'rgba(0,200,255,0.06)',
+            border: `1px solid ${patientData.isGuest ? 'rgba(255,184,0,0.25)' : 'rgba(0,200,255,0.25)'}`,
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8
+          }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 10, fontFamily: "'Orbitron'", color: patientData.isGuest ? '#ffb800' : '#00c8ff', fontWeight: 700 }}>
+                {patientData.isGuest ? 'GUEST EMERGENCY MODE' : `👤 ${patientData.name || 'REGISTERED ACCOUNT'}`}
+              </div>
+              <div style={{ fontSize: 10, color: 'rgba(220,235,255,0.75)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {patientData.isGuest
+                  ? `Phone: ${patientData.mobile || 'Pending'} • No stored medical profile`
+                  : `Blood: ${patientData.bloodGroup || 'N/A'} • Allergies: ${patientData.allergies || 'None'} • ABHA: ${patientData.abhaNumber || 'Unlinked'}`}
+              </div>
+            </div>
+            {!patientData.isGuest && (
+              <button
+                type="button"
+                onClick={() => routeTo('health-portal')}
+                style={{ flexShrink: 0, background: 'rgba(0,200,255,0.16)', border: '1px solid #00c8ff', borderRadius: 5, color: '#00c8ff', fontSize: 9, padding: '5px 8px', cursor: 'pointer', fontFamily: "'Orbitron'", fontWeight: 700 }}
+              >
+                PROFILE →
+              </button>
+            )}
+          </div>
+
           {/* === SOS PANIC BUTTON === */}
           {requestStatus === 'idle' && (
             <>
