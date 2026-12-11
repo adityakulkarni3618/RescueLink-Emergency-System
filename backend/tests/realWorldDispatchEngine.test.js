@@ -5,10 +5,12 @@ process.env.ENCRYPTION_KEY = '61'.repeat(32);
 
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
+const speakeasy = require('speakeasy');
 const { io: Client } = require('socket.io-client');
 
 const { app, server } = require('../server');
 const { sequelize, Hospital, Ambulance, User, NotificationQueue } = require('../utils/db');
+const { decryptSecret } = require('../utils/twoFactor');
 const { rankAmbulancesByRealETA } = require('../services/dispatchAgent');
 const { rankHospitals, broadcastToNearbyHospitals } = require('../services/hospitalMatchingAgent');
 
@@ -86,12 +88,13 @@ describe('Real-World Dispatch, Verification & Uber-Style State Machine', () => {
     expect(regAmb.body.status).toBe('PENDING_APPROVAL');
     expect(regAmb.body.setupToken).toBeDefined();
 
-    // Valid hospital registration -> saved PENDING & inactive
+    // Valid hospital registration -> saved PENDING & inactive with deferred 2FA (totp_secret null until verified)
     const regHosp = await request(app)
       .post('/api/auth/register-hospital')
       .send({
         name: 'Narayangaon Trauma Hospital',
         adminEmail: 'narayangaon@hospital.com',
+        licenseNumber: 'MH-PUN-2026-1001',
         contactInfo: '020-24445555',
         address: 'Pune-Nashik Highway, Narayangaon',
         lat: 19.1320,
@@ -104,6 +107,11 @@ describe('Real-World Dispatch, Verification & Uber-Style State Machine', () => {
     expect(regHosp.statusCode).toBe(200);
     expect(regHosp.body.status).toBe('PENDING_APPROVAL');
     expect(regHosp.body.setupToken).toBeDefined();
+    expect(regHosp.body.tempSecret).toBeDefined();
+
+    // Deferred 2FA: before scanning/enabling, totp_secret MUST stay null in DB
+    const hospPreMfa = await Hospital.findOne({ where: { email: 'narayangaon@hospital.com' } });
+    expect(hospPreMfa.totp_secret).toBeNull();
 
     // Pending entities MUST NOT appear in public listings, marketplace, or dispatch pools
     const pubHospBefore = await request(app).get('/api/hospitals');
@@ -115,7 +123,30 @@ describe('Real-World Dispatch, Verification & Uber-Style State Machine', () => {
     const marketBefore = await request(app).get('/api/marketplace/ambulances');
     expect(marketBefore.body.some(m => m.unitId === 'MH14-RL-1001')).toBe(false);
 
-    // Login blocked until War Room approval
+    // Confirm one-time 2FA setup for both Ambulance & Hospital using Authenticator TOTP code
+    const ambTotpCode = speakeasy.totp({
+      secret: decryptSecret(regAmb.body.tempSecret),
+      encoding: 'base32'
+    });
+    const enableAmbMfa = await request(app)
+      .post('/api/mfa/enable')
+      .set('Authorization', `Bearer ${regAmb.body.setupToken}`)
+      .send({ code: ambTotpCode, tempSecret: regAmb.body.tempSecret });
+    expect(enableAmbMfa.statusCode).toBe(200);
+    expect(enableAmbMfa.body.backupCodes).toHaveLength(8);
+
+    const hospTotpCode = speakeasy.totp({
+      secret: decryptSecret(regHosp.body.tempSecret),
+      encoding: 'base32'
+    });
+    const enableHospMfa = await request(app)
+      .post('/api/mfa/enable')
+      .set('Authorization', `Bearer ${regHosp.body.setupToken}`)
+      .send({ code: hospTotpCode, tempSecret: regHosp.body.tempSecret });
+    expect(enableHospMfa.statusCode).toBe(200);
+    expect(enableHospMfa.body.backupCodes).toHaveLength(8);
+
+    // Login blocked until War Room approval once 2FA setup is complete
     const loginBefore = await request(app)
       .post('/api/auth/login')
       .send({ email: 'narayangaon@hospital.com', password: 'Password123!' });
@@ -144,7 +175,7 @@ describe('Real-World Dispatch, Verification & Uber-Style State Machine', () => {
       .send({ unitId: pendingHosp.id, unitType: 'hospital' });
     expect(approveHosp.statusCode).toBe(200);
 
-    // Now visible across public listings & marketplace & allowed login MFA step
+    // Now visible across public listings & marketplace & allowed login via RegNo / Email / Plate
     const pubHospAfter = await request(app).get('/api/hospitals');
     expect(pubHospAfter.body.some(h => h.id === pendingHosp.id)).toBe(true);
 
@@ -156,9 +187,118 @@ describe('Real-World Dispatch, Verification & Uber-Style State Machine', () => {
 
     const loginAfter = await request(app)
       .post('/api/auth/login')
-      .send({ email: 'narayangaon@hospital.com', password: 'Password123!' });
+      .send({ id: 'mh-pun-2026-1001', password: 'Password123!' });
     expect(loginAfter.statusCode).toBe(200);
     expect(loginAfter.body.requiresMFA).toBe(true);
+
+    const verifyHospMfa = await request(app)
+      .post('/api/auth/verify-mfa')
+      .send({
+        mfaToken: loginAfter.body.mfaToken,
+        totpCode: speakeasy.totp({ secret: decryptSecret(regHosp.body.tempSecret), encoding: 'base32' })
+      });
+    expect(verifyHospMfa.statusCode).toBe(200);
+    expect(verifyHospMfa.body.token).toBeDefined();
+
+    const ambLoginAfter = await request(app)
+      .post('/api/auth/login')
+      .send({ id: 'mh14rl1001', password: 'Password123!' });
+    expect(ambLoginAfter.statusCode).toBe(200);
+    expect(ambLoginAfter.body.requiresMFA).toBe(true);
+  }, 30000);
+
+  test('Patient mobile login, expiring OTP password sync with MFA reset, and War Room unit MFA reset', async () => {
+    const regPat = await request(app)
+      .post('/api/auth/register-patient')
+      .send({
+        name: 'Sita Deshmukh',
+        email: 'sita.pat@example.com',
+        password: 'PatientPass123!',
+        mobile: '9822001122',
+        city: 'Pune',
+        bloodGroup: 'O+',
+        allergies: 'Penicillin',
+        chronicConditions: 'Asthma',
+        emergencyContactName: 'Ramesh Deshmukh',
+        emergencyContactPhone: '9822009988'
+      });
+    expect(regPat.statusCode).toBe(200);
+    expect(regPat.body.setupToken).toBeDefined();
+
+    // Deferred 2FA: patient user totp_secret is null until /api/mfa/enable
+    const patPreMfa = await User.findOne({ where: { email: 'sita.pat@example.com' } });
+    expect(patPreMfa.totp_secret).toBeNull();
+
+    const patTotp = speakeasy.totp({
+      secret: decryptSecret(regPat.body.tempSecret),
+      encoding: 'base32'
+    });
+    const patEnable = await request(app)
+      .post('/api/mfa/enable')
+      .set('Authorization', `Bearer ${regPat.body.setupToken}`)
+      .send({ code: patTotp, tempSecret: regPat.body.tempSecret });
+    expect(patEnable.statusCode).toBe(200);
+
+    // Login using Patient Mobile Number -> prompts 2FA -> verify -> hydrated /api/auth/me
+    const patLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ id: '9822001122', password: 'PatientPass123!' });
+    expect(patLogin.statusCode).toBe(200);
+    expect(patLogin.body.requiresMFA).toBe(true);
+
+    const patVerify = await request(app)
+      .post('/api/auth/verify-mfa')
+      .send({
+        mfaToken: patLogin.body.mfaToken,
+        totpCode: speakeasy.totp({ secret: decryptSecret(regPat.body.tempSecret), encoding: 'base32' })
+      });
+    expect(patVerify.statusCode).toBe(200);
+    expect(patVerify.body.token).toBeDefined();
+
+    const patMe = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${patVerify.body.token}`);
+    expect(patMe.statusCode).toBe(200);
+    expect(patMe.body.blood_group).toBe('O+');
+    expect(patMe.body.allergies).toBe('Penicillin');
+
+    // Forgot Password OTP on Hospital RegNo/Email with resetMfa: true -> syncs Hospital & User password + clears MFA
+    const otpReq = await request(app)
+      .post('/api/auth/request-otp')
+      .send({ contact: 'narayangaon@hospital.com', method: 'email' });
+    expect(otpReq.statusCode).toBe(200);
+    expect(otpReq.body.devOtp).toMatch(/^\d{6}$/);
+    expect(otpReq.body.devOtp).not.toBe('882091');
+
+    const otpReset = await request(app)
+      .post('/api/auth/reset-password-otp')
+      .send({
+        contact: 'narayangaon@hospital.com',
+        otp: otpReq.body.devOtp,
+        newPassword: 'UpdatedHospPass123!',
+        resetMfa: true
+      });
+    expect(otpReset.statusCode).toBe(200);
+
+    // Re-verify login with NEW password succeeds via Hospital RegNo (and MFA reset cleared secret)
+    const loginNewPass = await request(app)
+      .post('/api/auth/login')
+      .send({ id: 'MH-PUN-2026-1001', password: 'UpdatedHospPass123!' });
+    expect(loginNewPass.statusCode).toBe(200);
+    expect(loginNewPass.body.token).toBeDefined();
+
+    // War Room Admin resets Ambulance 2FA so locked-out driver can re-enroll once
+    const ambRecord = await Ambulance.findOne({ where: { vehicleNo: 'MH14-RL-1001' } });
+    expect(ambRecord.totp_secret).toBeTruthy();
+
+    const adminReset = await request(app)
+      .post('/api/admin/reset-unit-mfa')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ unitId: ambRecord.id, unitType: 'ambulance' });
+    expect(adminReset.statusCode).toBe(200);
+
+    const ambAfterReset = await Ambulance.findByPk(ambRecord.id);
+    expect(ambAfterReset.totp_secret).toBeNull();
   }, 30000);
 
   test('Strict 10km Ambulance Dispatch & 20km Shortest-Distance Hospital Filtering (Zero Global Fallback)', async () => {

@@ -11,6 +11,26 @@ const { JWT_SECRET: CONFIG_JWT_SECRET, JWT_EXPIRES_IN } = require('../utils/conf
 const JWT_SECRET = CONFIG_JWT_SECRET || process.env.JWT_SECRET || 'rescuelink_super_secret_jwt_key_2026_fallback';
 const { validate, loginBody } = require('../middleware/validate');
 
+// In-memory expiring OTP recovery store: contactKey -> { otp, expiresAt, attempts, targetEmail, targetMobile, userId, hospitalId, ambulanceId }
+const otpRecoveryStore = new Map();
+
+function normalizeAlphaNum(val) {
+  return String(val || '').replace(/[\s\-_]+/g, '').toLowerCase();
+}
+
+function normalizePhoneDigits(val) {
+  const digits = String(val || '').replace(/[^0-9]/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+async function verifyPasswordHash(candidate, stored) {
+  if (!candidate || !stored) return false;
+  if (typeof stored === 'string' && (stored.startsWith('$2a$') || stored.startsWith('$2b$'))) {
+    return bcrypt.compare(candidate, stored);
+  }
+  return candidate === stored;
+}
+
 // Helper to generate a rotated refresh token
 async function generateAndSaveRefreshToken(user) {
   const refreshToken = crypto.randomBytes(40).toString('hex');
@@ -33,23 +53,36 @@ async function generateAndSaveRefreshToken(user) {
  */
 router.post('/login', validate(loginBody), async (req, res) => {
   const { email, id, password } = req.body;
-  const loginIdentifier = email || id;
-  
+  const loginIdentifier = String(email || id || '').trim();
+  const portalHint = String(req.body.role || '').toLowerCase();
+
   console.log(`[AUTH] Login attempt for: ${loginIdentifier}`);
 
   try {
+    const { Ambulance, Hospital } = require('../utils/db');
+    const cleanAlpha = normalizeAlphaNum(loginIdentifier);
+    const cleanPhone = normalizePhoneDigits(loginIdentifier);
     const loginEmail = loginIdentifier.includes('@')
       ? loginIdentifier.toLowerCase()
-      : `${loginIdentifier.replace(/[\s\-]+/g, '').toLowerCase()}@rescuelink.com`;
+      : `${cleanAlpha}@rescuelink.com`;
 
     let user = null;
+    let ambulanceUnit = null;
+    let hospitalUnit = null;
+    let isAmbulanceTableLogin = false;
+    let isHospitalTableLogin = false;
+
+    // 1. Direct email or vehicle-derived User lookup
     try {
-      user = await User.findOne({ where: { email: loginEmail } });
+      if (typeof User?.findOne === 'function') {
+        user = await User.findOne({ where: { email: loginEmail } });
+      }
     } catch (userDbErr) {
       console.warn('[AUTH WARNING] Failed to query User model:', userDbErr.message);
     }
 
-    if (!user && loginEmail === 'patient@rescuelink.com') {
+    // 2. Demo convenience bootstrap ONLY for standard demo accounts when absent
+    if (!user && loginEmail === 'patient@rescuelink.com' && typeof User?.create === 'function') {
       try {
         const hashedPassword = await bcrypt.hash('password123', 10);
         user = await User.create({
@@ -60,7 +93,7 @@ router.post('/login', validate(loginBody), async (req, res) => {
           is_active: true
         });
       } catch (e) {}
-    } else if (!user && loginEmail === 'admin@rescuelink.com') {
+    } else if (!user && loginEmail === 'admin@rescuelink.com' && typeof User?.create === 'function') {
       try {
         const hashedPassword = await bcrypt.hash('password123', 10);
         user = await User.create({
@@ -74,84 +107,91 @@ router.post('/login', validate(loginBody), async (req, res) => {
         });
       } catch (e) {}
     }
-    let isAmbulanceTableLogin = false;
-    let ambulanceUnit = null;
-    let isHospitalTableLogin = false;
-    let hospitalUnit = null;
 
-    if (!user) {
-      try {
-        const { Ambulance, Hospital } = require('../utils/db');
-        const cleanVehicleNo = (loginIdentifier || '').replace(/[\s\-]+/g, '').toUpperCase();
+    // 3. Resolve Ambulance (by vehicle plate) or Hospital (by license_number / email / name) or Patient (by mobile)
+    try {
+      if (typeof Ambulance?.findAll === 'function' && (!portalHint || portalHint === 'ambulance')) {
         const rawAmbulances = await Ambulance.findAll();
         if (Array.isArray(rawAmbulances)) {
-          ambulanceUnit = rawAmbulances.find(a => 
-            a && (
-              a.vehicleNo === loginIdentifier || 
-              (a.vehicleNo && cleanVehicleNo && a.vehicleNo.replace(/[\s\-]+/g, '').toUpperCase() === cleanVehicleNo)
+          ambulanceUnit = rawAmbulances.find(a =>
+            a && a.vehicleNo && (
+              a.vehicleNo.toLowerCase() === loginIdentifier.toLowerCase() ||
+              (cleanAlpha && normalizeAlphaNum(a.vehicleNo) === cleanAlpha)
             )
           );
         }
-        if (ambulanceUnit) {
-          isAmbulanceTableLogin = true;
-        }
-
-        if (!ambulanceUnit) {
-          const rawHospitals = await Hospital.findAll();
-          if (Array.isArray(rawHospitals)) {
-            hospitalUnit = rawHospitals.find(h => 
-              h && (
-                (h.email && h.email.toLowerCase() === loginIdentifier.toLowerCase()) ||
-                (h.contact_number && h.contact_number === loginIdentifier) ||
-                (h.name && h.name.toLowerCase() === loginIdentifier.toLowerCase())
-              )
-            );
-          }
-          if (hospitalUnit) {
-            isHospitalTableLogin = true;
-          }
-        }
-      } catch (searchErr) {
-        console.warn('[AUTH WARNING] Failed to search entity tables:', searchErr.message);
       }
+
+      if (!ambulanceUnit && typeof Hospital?.findAll === 'function' && (!portalHint || portalHint === 'hospital')) {
+        const rawHospitals = await Hospital.findAll();
+        if (Array.isArray(rawHospitals)) {
+          hospitalUnit = rawHospitals.find(h =>
+            h && (
+              (h.license_number && (h.license_number.toLowerCase() === loginIdentifier.toLowerCase() || (cleanAlpha && normalizeAlphaNum(h.license_number) === cleanAlpha))) ||
+              (h.email && h.email.toLowerCase() === loginIdentifier.toLowerCase()) ||
+              (h.contact_number && h.contact_number === loginIdentifier) ||
+              (h.name && h.name.toLowerCase() === loginIdentifier.toLowerCase())
+            )
+          );
+        }
+      }
+
+      // If matched via Hospital license_number/email/name, load linked hospital_admin User so auth & MFA stay synchronized
+      if (!user && hospitalUnit && typeof User?.findOne === 'function') {
+        user = await User.findOne({ where: { hospital_id: hospitalUnit.id, role: 'hospital_admin' } })
+          || await User.findOne({ where: { email: (hospitalUnit.email || '').toLowerCase() } });
+      }
+      // If User matched and is hospital_admin/doctor, ensure linked hospitalUnit is also loaded
+      if (user && !hospitalUnit && ['hospital_admin', 'doctor'].includes(user.role) && user.hospital_id && typeof Hospital?.findByPk === 'function') {
+        hospitalUnit = await Hospital.findByPk(user.hospital_id);
+      }
+      // If matched via Ambulance vehicleNo, ensure linked paramedic User is also loaded
+      if (!user && ambulanceUnit && typeof User?.findOne === 'function') {
+        const ambEmail = `${normalizeAlphaNum(ambulanceUnit.vehicleNo)}@rescuelink.com`;
+        user = await User.findOne({ where: { email: ambEmail } });
+      }
+      // If User matched paramedic, load linked Ambulance record too
+      if (user && !ambulanceUnit && user.role === 'paramedic' && typeof Ambulance?.findAll === 'function') {
+        const prefix = normalizeAlphaNum(String(user.email || '').split('@')[0]);
+        const rawAmbs = await Ambulance.findAll();
+        if (Array.isArray(rawAmbs)) {
+          ambulanceUnit = rawAmbs.find(a => a && a.vehicleNo && normalizeAlphaNum(a.vehicleNo) === prefix) || null;
+        }
+      }
+      // Patient mobile number lookup if still unresolved
+      if (!user && !ambulanceUnit && !hospitalUnit && cleanPhone.length >= 10 && typeof User?.findAll === 'function') {
+        const allUsers = await User.findAll();
+        if (Array.isArray(allUsers)) {
+          user = allUsers.find(u => u && u.mobile && normalizePhoneDigits(u.mobile) === cleanPhone) || null;
+        }
+      }
+    } catch (searchErr) {
+      console.warn('[AUTH WARNING] Failed to search linked entity tables:', searchErr.message);
     }
-    
-    const ambulancePasswords = {
-      'amb-101': 'kP9x#vR2$m',
-      'amb-102': 'wF7!zN4*qB',
-      'amb-103': 'tY5&cX3@hL',
-      'amb-104': 'gJ2(sD8^pW',
-      'amb-105': 'bM4%aV7)eK'
-    };
+
+    isAmbulanceTableLogin = Boolean(!user && ambulanceUnit);
+    isHospitalTableLogin = Boolean(!user && !ambulanceUnit && hospitalUnit);
+
     if (!user && !ambulanceUnit && !hospitalUnit) {
       console.log(`[AUTH] Account not found in database: ${loginIdentifier}`);
       return res.status(404).json({ error: 'Account not found in database. Please register first.' });
     }
 
+    // 4. Verify password across synchronized User and Entity records
     let isMatch = false;
-    if (isAmbulanceTableLogin) {
-      if (!ambulanceUnit || !ambulanceUnit.password) {
-        isMatch = false;
-      } else if (typeof ambulanceUnit.password === 'string' && (ambulanceUnit.password.startsWith('$2a$') || ambulanceUnit.password.startsWith('$2b$'))) {
-        isMatch = await bcrypt.compare(password, ambulanceUnit.password);
-      } else {
-        isMatch = (password === ambulanceUnit.password);
+    if (user && await verifyPasswordHash(password, user.password)) {
+      isMatch = true;
+    } else if (ambulanceUnit && await verifyPasswordHash(password, ambulanceUnit.password)) {
+      isMatch = true;
+      if (user && typeof user.save === 'function') {
+        user.password = ambulanceUnit.password;
+        await user.save().catch(() => {});
       }
-    } else if (isHospitalTableLogin) {
-      if (!hospitalUnit || !hospitalUnit.password) {
-        isMatch = false;
-      } else if (typeof hospitalUnit.password === 'string' && (hospitalUnit.password.startsWith('$2a$') || hospitalUnit.password.startsWith('$2b$'))) {
-        isMatch = await bcrypt.compare(password, hospitalUnit.password);
-      } else {
-        isMatch = (password === hospitalUnit.password);
-      }
-    } else {
-      if (!user || !user.password) {
-        isMatch = false;
-      } else if (typeof user.password === 'string' && (user.password.startsWith('$2a$') || user.password.startsWith('$2b$'))) {
-        isMatch = await bcrypt.compare(password, user.password);
-      } else {
-        isMatch = (password === user.password);
+    } else if (hospitalUnit && await verifyPasswordHash(password, hospitalUnit.password)) {
+      isMatch = true;
+      if (user && typeof user.save === 'function') {
+        user.password = hospitalUnit.password;
+        await user.save().catch(() => {});
       }
     }
 
@@ -160,86 +200,64 @@ router.post('/login', validate(loginBody), async (req, res) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    const mfaSecret = isAmbulanceTableLogin ? ambulanceUnit.totp_secret : isHospitalTableLogin ? hospitalUnit.totp_secret : user.totp_secret;
+    const rawSecret = (user && user.totp_secret) || (ambulanceUnit && ambulanceUnit.totp_secret) || (hospitalUnit && hospitalUnit.totp_secret) || null;
+    const isMfaFullySetup = Boolean(rawSecret && typeof rawSecret === 'string' && rawSecret.trim() !== '');
+    const mfaSecret = isMfaFullySetup ? rawSecret : null;
 
-    // Check if user/unit has completed MFA setup (has totp_secret configured)
-    let isMfaFullySetup = false;
-    if (mfaSecret && typeof mfaSecret === 'string' && mfaSecret.trim() !== '') {
-      isMfaFullySetup = true;
-    }
-
-    const entityStatus = isAmbulanceTableLogin
-      ? ambulanceUnit.verification_status
-      : isHospitalTableLogin
-        ? hospitalUnit.verification_status
-        : null;
-
-    let linkedUnitStatus = entityStatus;
-    let linkedUnitInactive = false;
-
-    if (!isAmbulanceTableLogin && !isHospitalTableLogin && user) {
-      try {
-        const { Ambulance, Hospital } = require('../utils/db');
-        if (['hospital_admin', 'doctor'].includes(user.role) && user.hospital_id && typeof Hospital?.findByPk === 'function') {
-          const linkedHospital = await Hospital.findByPk(user.hospital_id);
-          if (linkedHospital) {
-            if (linkedHospital.is_active === false || ['PENDING', 'REJECTED'].includes(linkedHospital.verification_status)) {
-              linkedUnitInactive = true;
-              linkedUnitStatus = linkedHospital.verification_status || 'PENDING';
-            }
-          }
-        } else if (user.role === 'paramedic' && typeof Ambulance?.findAll === 'function') {
-          const userEmailPrefix = String(user.email || '').split('@')[0].toLowerCase();
-          const allAmbs = await Ambulance.findAll();
-          const linkedAmb = Array.isArray(allAmbs) ? allAmbs.find(a =>
-            a && a.vehicleNo && a.vehicleNo.replace(/[\s\-]+/g, '').toLowerCase() === userEmailPrefix
-          ) : null;
-          if (linkedAmb && (linkedAmb.is_active === false || ['PENDING', 'REJECTED'].includes(linkedAmb.verification_status))) {
-            linkedUnitInactive = true;
-            linkedUnitStatus = linkedAmb.verification_status || 'PENDING';
-          }
-        }
-      } catch (linkErr) {
-        console.warn('[AUTH WARNING] Linked unit approval check skipped:', linkErr.message);
+    // Evaluate verification status across linked entity and user
+    let entityStatus = null;
+    let entityInactive = false;
+    if (hospitalUnit) {
+      if (hospitalUnit.is_active === false || ['PENDING', 'REJECTED'].includes(hospitalUnit.verification_status)) {
+        entityInactive = true;
+        entityStatus = hospitalUnit.verification_status || 'PENDING';
+      }
+    } else if (ambulanceUnit) {
+      if (ambulanceUnit.is_active === false || ['PENDING', 'REJECTED'].includes(ambulanceUnit.verification_status)) {
+        entityInactive = true;
+        entityStatus = ambulanceUnit.verification_status || 'PENDING';
       }
     }
 
-    const isActive = isAmbulanceTableLogin
-      ? ambulanceUnit.is_active
-      : isHospitalTableLogin
-        ? hospitalUnit.is_active
-        : user.is_active;
+    const userInactive = user ? (user.is_active === false) : false;
+    const effectiveBlockedStatus = entityStatus || (userInactive ? 'PENDING' : null);
+    const isBlocked = Boolean(userInactive || entityInactive || ['PENDING', 'REJECTED'].includes(effectiveBlockedStatus));
 
-    const effectiveBlockedStatus = ['PENDING', 'REJECTED'].includes(entityStatus)
-      ? entityStatus
-      : linkedUnitStatus;
-
-    if (isActive === false || linkedUnitInactive || ['PENDING', 'REJECTED'].includes(effectiveBlockedStatus)) {
-      const statusLabel = effectiveBlockedStatus === 'REJECTED' ? 'REJECTED' : 'PENDING';
-      console.log(`[AUTH] Login blocked (${statusLabel}) for ${loginIdentifier}`);
+    if (effectiveBlockedStatus === 'REJECTED') {
+      console.log(`[AUTH] Login blocked (REJECTED) for ${loginIdentifier}`);
       return res.status(403).json({
-        verificationStatus: statusLabel,
-        error: statusLabel === 'REJECTED'
-          ? 'REGISTRATION_REJECTED: Your registration was rejected by War Room Administration.'
-          : 'PENDING_APPROVAL: Account registration is pending War Room administrative verification.'
+        verificationStatus: 'REJECTED',
+        error: 'REGISTRATION_REJECTED: Your registration was rejected by War Room Administration.'
       });
     }
 
-    // Enforce MFA setup check for roles requiring MFA (doctor, admin, paramedic, hospital)
-    const roleRequiresMfa = isAmbulanceTableLogin || isHospitalTableLogin || (user && ['doctor', 'hospital_admin', 'city_admin', 'paramedic'].includes(user.role));
+    // Enforce one-time MFA setup BEFORE blocking pending units if they never completed QR verification
+    const roleRequiresMfa = isAmbulanceTableLogin || isHospitalTableLogin || Boolean(user && ['doctor', 'hospital_admin', 'city_admin', 'paramedic'].includes(user.role));
     const requiresMfaEnforcement = roleRequiresMfa && process.env.DISABLE_MFA !== 'true' && req.body.bypassMFA !== true && process.env.NODE_ENV !== 'test';
-    
-    if (requiresMfaEnforcement && (!mfaSecret || !isMfaFullySetup)) {
-      console.log(`[AUTH] MFA setup required/unverified for: ${loginIdentifier}`);
+
+    if (requiresMfaEnforcement && !isMfaFullySetup) {
+      console.log(`[AUTH] One-time MFA setup required for: ${loginIdentifier}`);
+      const setupId = isAmbulanceTableLogin ? ambulanceUnit.id : isHospitalTableLogin ? hospitalUnit.id : user.id;
       const setupToken = jwt.sign(
-        { id: isAmbulanceTableLogin ? ambulanceUnit.id : isHospitalTableLogin ? hospitalUnit.id : user.id, isAmbulance: isAmbulanceTableLogin, requiresMfaSetup: true },
+        { id: setupId, isAmbulance: isAmbulanceTableLogin, isHospital: isHospitalTableLogin, requiresMfaSetup: true },
         JWT_SECRET,
-        { expiresIn: '10m' }
+        { expiresIn: '30m' }
       );
       return res.status(403).json({
         requiresMfaSetup: true,
         setupToken,
-        message: 'Multi-factor authentication (MFA) registration is mandatory.'
+        pendingApproval: isBlocked,
+        message: isBlocked
+          ? 'Please complete your one-time 2FA QR code scan while your registration awaits War Room approval.'
+          : 'Multi-factor authentication (MFA) one-time setup is required.'
+      });
+    }
+
+    if (isBlocked) {
+      console.log(`[AUTH] Login blocked (PENDING) for ${loginIdentifier}`);
+      return res.status(403).json({
+        verificationStatus: 'PENDING',
+        error: 'PENDING_APPROVAL: Account registration is pending War Room administrative verification.'
       });
     }
 
@@ -259,9 +277,9 @@ router.post('/login', validate(loginBody), async (req, res) => {
     // Generate short-lived Access Token & rotated Refresh Token
     const targetId = isAmbulanceTableLogin ? ambulanceUnit.id : isHospitalTableLogin ? hospitalUnit.id : user.id;
     const targetName = isAmbulanceTableLogin ? ambulanceUnit.driverName : isHospitalTableLogin ? hospitalUnit.name : user.name;
-    const targetEmail = isAmbulanceTableLogin ? ambulanceUnit.vehicleNo : isHospitalTableLogin ? hospitalUnit.email || hospitalUnit.name : user.email;
+    const targetEmail = isAmbulanceTableLogin ? ambulanceUnit.vehicleNo : isHospitalTableLogin ? (hospitalUnit.email || hospitalUnit.name) : user.email;
     const targetRole = isAmbulanceTableLogin ? 'paramedic' : isHospitalTableLogin ? 'hospital_admin' : user.role;
-    const targetHospitalId = isAmbulanceTableLogin ? null : isHospitalTableLogin ? hospitalUnit.id : user.hospital_id;
+    const targetHospitalId = isAmbulanceTableLogin ? null : (isHospitalTableLogin ? hospitalUnit.id : user.hospital_id);
 
     const accessToken = jwt.sign(
       {
@@ -298,7 +316,6 @@ router.post('/login', validate(loginBody), async (req, res) => {
     }
 
     console.log(`[AUTH] Login success: ${loginIdentifier}`);
-    const { Hospital, Ambulance } = require('../utils/db');
     let extraData = {};
     if (isAmbulanceTableLogin && ambulanceUnit) {
       extraData = {
@@ -991,7 +1008,7 @@ router.post('/register-ambulance', async (req, res) => {
       contactInfo,
       type: type || 'BLS',
       password: passwordHash,
-      totp_secret: setupData.secret,
+      totp_secret: null,
       is_active: false,
       verification_status: 'PENDING',
       latitude: ambLat,
@@ -1014,14 +1031,14 @@ router.post('/register-ambulance', async (req, res) => {
       mobile: contactInfo,
       lat: ambLat,
       lng: ambLng,
-      totp_secret: setupData.secret,
+      totp_secret: null,
       is_active: false
     });
 
     const setupToken = jwt.sign(
       { id: createdDriverUser.id, isAmbulance: false, requiresMfaSetup: true },
       JWT_SECRET,
-      { expiresIn: '15m' }
+      { expiresIn: '30m' }
     );
 
     return res.json({
@@ -1084,7 +1101,7 @@ router.post('/register-patient', async (req, res) => {
       city: city || null,
       lat: !isNaN(finalLat) ? finalLat : null,
       lng: !isNaN(finalLng) ? finalLng : null,
-      totp_secret: setupData.secret,
+      totp_secret: null,
       is_active: true,
       abha_number: abhaNumber || null,
       abha_address: abhaAddress || null,
@@ -1105,7 +1122,7 @@ router.post('/register-patient', async (req, res) => {
     const setupToken = jwt.sign(
       { id: newPatient.id, isAmbulance: false, requiresMfaSetup: true },
       JWT_SECRET,
-      { expiresIn: '15m' }
+      { expiresIn: '30m' }
     );
 
     return res.json({
@@ -1171,6 +1188,12 @@ router.post('/register-hospital', async (req, res) => {
     if (existing) {
       return res.status(400).json({ error: 'Hospital name already registered' });
     }
+    if (licenseNumber) {
+      const existingLicense = await Hospital.findOne({ where: { license_number: licenseNumber } });
+      if (existingLicense) {
+        return res.status(400).json({ error: 'Hospital license / registration number already registered' });
+      }
+    }
 
     const finalAdminEmail = (adminEmail && adminEmail.includes('@')) 
       ? adminEmail.toLowerCase() 
@@ -1190,7 +1213,7 @@ router.post('/register-hospital', async (req, res) => {
       contact_number: contactInfo,
       email: finalAdminEmail,
       password: passwordHash,
-      totp_secret: setupData.secret,
+      totp_secret: null,
       address: address || null,
       city: req.body.city || null,
       state: req.body.state || null,
@@ -1215,7 +1238,7 @@ router.post('/register-hospital', async (req, res) => {
       role: 'hospital_admin',
       mobile: contactInfo,
       hospital_id: newHospital.id,
-      totp_secret: setupData.secret,
+      totp_secret: null,
       is_active: false,
       city: req.body.city || null,
       lat: finalLat,
@@ -1231,7 +1254,7 @@ router.post('/register-hospital', async (req, res) => {
     const setupToken = jwt.sign(
       { id: createdHospAdmin.id, isAmbulance: false, requiresMfaSetup: true },
       JWT_SECRET,
-      { expiresIn: '15m' }
+      { expiresIn: '30m' }
     );
 
     return res.json({
@@ -1434,37 +1457,105 @@ router.get('/seed-db-securely', async (req, res) => {
  */
 router.post('/request-otp', async (req, res) => {
   const { method, contact } = req.body;
-  if (!contact) {
-    return res.status(400).json({ error: 'Email or Mobile number is required' });
+  if (!contact || !String(contact).trim()) {
+    return res.status(400).json({ error: 'Registered Email, Mobile number, Hospital Reg No., or Vehicle No. is required' });
   }
 
   try {
-    const { User } = require('../utils/db');
-    const user = await User.findOne({
-      where: method === 'email' ? { email: contact.toLowerCase() } : { mobile: contact }
-    });
+    const { User, Hospital, Ambulance } = require('../utils/db');
+    const rawContact = String(contact).trim();
+    const cleanAlpha = normalizeAlphaNum(rawContact);
+    const cleanPhone = normalizePhoneDigits(rawContact);
 
-    if (!user) {
-      return res.status(404).json({ error: 'No account registered with this contact info' });
+    let matchedUser = null;
+    let matchedHospital = null;
+    let matchedAmbulance = null;
+
+    if (rawContact.includes('@')) {
+      matchedUser = await User.findOne({ where: { email: rawContact.toLowerCase() } });
+      matchedHospital = await Hospital.findOne({ where: { email: rawContact.toLowerCase() } });
+      if (!matchedUser && matchedHospital) {
+        matchedUser = await User.findOne({ where: { hospital_id: matchedHospital.id, role: 'hospital_admin' } });
+      }
+      if (matchedUser && !matchedHospital && matchedUser.hospital_id) {
+        matchedHospital = await Hospital.findByPk(matchedUser.hospital_id);
+      }
+    } else {
+      const allHospitals = await Hospital.findAll();
+      matchedHospital = (allHospitals || []).find(h =>
+        h && (
+          (h.contact_number && normalizePhoneDigits(h.contact_number) === cleanPhone && cleanPhone.length >= 10) ||
+          (h.license_number && normalizeAlphaNum(h.license_number) === cleanAlpha)
+        )
+      ) || null;
+
+      const allAmbs = await Ambulance.findAll();
+      matchedAmbulance = (allAmbs || []).find(a =>
+        a && (
+          (a.contactInfo && normalizePhoneDigits(a.contactInfo) === cleanPhone && cleanPhone.length >= 10) ||
+          (a.vehicleNo && normalizeAlphaNum(a.vehicleNo) === cleanAlpha)
+        )
+      ) || null;
+
+      const allUsers = await User.findAll();
+      matchedUser = (allUsers || []).find(u =>
+        u && (
+          (u.mobile && normalizePhoneDigits(u.mobile) === cleanPhone && cleanPhone.length >= 10) ||
+          (matchedHospital && u.hospital_id === matchedHospital.id && u.role === 'hospital_admin') ||
+          (matchedAmbulance && normalizeAlphaNum(String(u.email || '').split('@')[0]) === normalizeAlphaNum(matchedAmbulance.vehicleNo))
+        )
+      ) || null;
     }
 
-    const otp = "882091"; 
-    console.log(`[OTP] Password reset OTP for ${contact}: ${otp}`);
+    if (!matchedUser && !matchedHospital && !matchedAmbulance) {
+      return res.status(404).json({ error: 'No account registered with this Email, Mobile number, or ID.' });
+    }
 
-    if (method === 'mobile') {
+    const otp = crypto.randomInt(100000, 999999).toString();
+    const deliveryMobile = (matchedUser && matchedUser.mobile) || (matchedHospital && matchedHospital.contact_number) || (matchedAmbulance && matchedAmbulance.contactInfo) || '';
+    const deliveryEmail = (matchedUser && matchedUser.email) || (matchedHospital && matchedHospital.email) || '';
+    const storeKey = rawContact.toLowerCase();
+
+    otpRecoveryStore.set(storeKey, {
+      otp,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+      userId: matchedUser ? matchedUser.id : null,
+      hospitalId: matchedHospital ? matchedHospital.id : (matchedUser?.hospital_id || null),
+      ambulanceId: matchedAmbulance ? matchedAmbulance.id : null,
+      deliveryMobile,
+      deliveryEmail
+    });
+
+    console.log(`[OTP] Generated 6-digit recovery OTP for ${storeKey}`);
+
+    if ((method === 'mobile' || (!rawContact.includes('@') && deliveryMobile)) && deliveryMobile) {
       try {
         const whatsappService = require('../utils/whatsapp');
-        await whatsappService.sendSMS(contact, `🚨 RescueLink Emergency System: Your password recovery verification code is: ${otp}. This code is valid for 10 minutes.`);
+        await whatsappService.sendSMS(deliveryMobile, `🚨 RescueLink Recovery: Your verification code is ${otp}. Valid for 10 minutes.`);
       } catch (smsErr) {
-        console.error('[SMS SEND ERROR] Failed to send real SMS via Twilio:', smsErr.message);
+        console.error('[SMS SEND ERROR] Failed to send recovery SMS:', smsErr.message);
       }
     }
 
-    return res.json({
+    await AuditLog.create({
+      user_id: matchedUser ? matchedUser.id : null,
+      action: 'PASSWORD_RESET_OTP_REQUESTED',
+      resource: matchedHospital ? 'Hospital' : matchedAmbulance ? 'Ambulance' : 'User',
+      resource_id: matchedHospital?.id || matchedAmbulance?.id || matchedUser?.id || null,
+      details: { contact: rawContact, method: method || 'auto' }
+    }).catch(() => {});
+
+    const responsePayload = {
       success: true,
-      message: `Verification code successfully sent via ${method === 'email' ? 'Email' : 'SMS'}.`,
-      mockOtp: otp
-    });
+      message: `Verification code sent to registered ${method === 'mobile' || (!rawContact.includes('@') && deliveryMobile) ? 'mobile number' : 'email'}.`
+    };
+    if (process.env.NODE_ENV !== 'production') {
+      responsePayload.devOtp = otp;
+      responsePayload.mockOtp = otp;
+    }
+
+    return res.json(responsePayload);
   } catch (err) {
     console.error('[OTP ERROR]', err);
     return res.status(500).json({ error: 'Failed to generate reset OTP' });
@@ -1473,34 +1564,108 @@ router.post('/request-otp', async (req, res) => {
 
 /**
  * @route POST /api/auth/reset-password-otp
- * @desc Verify OTP and update password
+ * @desc Verify OTP, synchronize new password across User + Hospital/Ambulance, and optionally reset 2FA
  */
 router.post('/reset-password-otp', async (req, res) => {
-  const { method, contact, otp, newPassword } = req.body;
+  const { contact, otp, newPassword, resetMfa } = req.body;
   if (!contact || !otp || !newPassword) {
-    return res.status(400).json({ error: 'All fields are required' });
+    return res.status(400).json({ error: 'Contact, OTP verification code, and newPassword are required' });
+  }
+  if (String(newPassword).length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters long' });
   }
 
-  if (otp !== '882091') {
-    return res.status(400).json({ error: 'Invalid verification code' });
+  const storeKey = String(contact).trim().toLowerCase();
+  const record = otpRecoveryStore.get(storeKey);
+  if (!record) {
+    return res.status(400).json({ error: 'OTP expired or never requested. Please request a new verification code.' });
+  }
+  if (Date.now() > record.expiresAt) {
+    otpRecoveryStore.delete(storeKey);
+    return res.status(400).json({ error: 'Verification code has expired. Please request a new one.' });
+  }
+  if (record.attempts >= 5) {
+    otpRecoveryStore.delete(storeKey);
+    return res.status(429).json({ error: 'Too many invalid OTP attempts. Please request a new code.' });
+  }
+  if (String(otp).trim() !== String(record.otp)) {
+    record.attempts += 1;
+    return res.status(400).json({ error: 'Invalid verification code.' });
   }
 
   try {
-    const { User } = require('../utils/db');
-    const user = await User.findOne({
-      where: method === 'email' ? { email: contact.toLowerCase() } : { mobile: contact }
-    });
+    const { User, Hospital, Ambulance } = require('../utils/db');
+    const hashed = await bcrypt.hash(newPassword, 10);
+    let updatedCount = 0;
 
-    if (!user) {
-      return res.status(404).json({ error: 'Account not found' });
+    if (record.userId) {
+      const user = await User.findByPk(record.userId);
+      if (user) {
+        user.password = hashed;
+        if (resetMfa) {
+          user.totp_secret = null;
+          user.backup_codes = [];
+        }
+        await user.save();
+        updatedCount += 1;
+        if (!record.hospitalId && user.hospital_id) {
+          record.hospitalId = user.hospital_id;
+        }
+        if (!record.ambulanceId && user.role === 'paramedic') {
+          const prefix = normalizeAlphaNum(String(user.email || '').split('@')[0]);
+          const allAmbs = await Ambulance.findAll();
+          const linkedAmb = (allAmbs || []).find(a => a && a.vehicleNo && normalizeAlphaNum(a.vehicleNo) === prefix);
+          if (linkedAmb) record.ambulanceId = linkedAmb.id;
+        }
+      }
     }
 
-    const bcrypt = require('bcryptjs');
-    user.password = await bcrypt.hash(newPassword, 10);
-    await user.save();
+    if (record.hospitalId) {
+      const hospital = await Hospital.findByPk(record.hospitalId);
+      if (hospital) {
+        hospital.password = hashed;
+        if (resetMfa) {
+          hospital.totp_secret = null;
+        }
+        await hospital.save();
+        updatedCount += 1;
+      }
+    }
 
-    console.log(`[AUTH] Password reset successfully for: ${contact}`);
-    return res.json({ success: true, message: 'Password updated successfully. You can now log in.' });
+    if (record.ambulanceId) {
+      const ambulance = await Ambulance.findByPk(record.ambulanceId);
+      if (ambulance) {
+        ambulance.password = hashed;
+        if (resetMfa) {
+          ambulance.totp_secret = null;
+        }
+        await ambulance.save();
+        updatedCount += 1;
+      }
+    }
+
+    if (updatedCount === 0) {
+      return res.status(404).json({ error: 'Account record could not be located for reset' });
+    }
+
+    otpRecoveryStore.delete(storeKey);
+
+    await AuditLog.create({
+      user_id: record.userId || null,
+      action: resetMfa ? 'PASSWORD_AND_MFA_RESET_OTP' : 'PASSWORD_RESET_OTP',
+      resource: record.hospitalId ? 'Hospital' : record.ambulanceId ? 'Ambulance' : 'User',
+      resource_id: record.hospitalId || record.ambulanceId || record.userId || null,
+      details: { contact: storeKey, resetMfa: Boolean(resetMfa) }
+    }).catch(() => {});
+
+    console.log(`[AUTH] Synchronized password${resetMfa ? ' + 2FA reset' : ''} for: ${storeKey}`);
+    return res.json({
+      success: true,
+      resetMfa: Boolean(resetMfa),
+      message: resetMfa
+        ? 'Password & 2FA reset complete! Log in with your new password to scan a fresh 2FA QR code once.'
+        : 'Password updated cleanly across your account! You can now log in.'
+    });
   } catch (err) {
     console.error('[RESET ERROR]', err);
     return res.status(500).json({ error: 'Failed to reset password' });

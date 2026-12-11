@@ -364,8 +364,15 @@ router.post('/:id/change-password', verifyToken(['hospital_admin', 'city_admin']
       if (!valid) return res.status(401).json({ error: 'Current password is incorrect' });
     }
 
-    adminUser.password = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    adminUser.password = hashedPassword;
     await adminUser.save();
+
+    const hospRecord = await Hospital.findByPk(req.params.id).catch(() => null);
+    if (hospRecord) {
+      hospRecord.password = hashedPassword;
+      await hospRecord.save().catch(() => {});
+    }
 
     await AuditLog.create({
       user_id: req.user.id,

@@ -11,12 +11,15 @@ const bcrypt = require('bcryptjs');
  */
 router.post('/setup', verifyToken(), async (req, res) => {
   try {
-    const { User, Ambulance } = require('../utils/db');
+    const { User, Ambulance, Hospital } = require('../utils/db');
     let entity = null;
     let email = '';
     if (req.user.isAmbulance) {
       entity = await Ambulance.findByPk(req.user.id);
       email = entity ? entity.vehicleNo : '';
+    } else if (req.user.isHospital) {
+      entity = await Hospital.findByPk(req.user.id);
+      email = entity ? (entity.email || entity.name) : '';
     } else {
       entity = await User.findByPk(req.user.id);
       email = entity ? entity.email : '';
@@ -26,8 +29,7 @@ router.post('/setup', verifyToken(), async (req, res) => {
     // Generate secret and QR code
     const setupData = await twoFactor.generateSecret(entity.id, email);
     
-    // We return the encrypted secret to the client. The client will pass this back during /enable
-    // to confirm activation. This prevents half-configured MFA locks.
+    // Return temporary secret without persisting until user confirms 6-digit TOTP in /enable
     return res.json({
       qrCode: setupData.qr_code_base64,
       tempSecret: setupData.secret
@@ -40,7 +42,7 @@ router.post('/setup', verifyToken(), async (req, res) => {
 
 /**
  * @route POST /api/mfa/enable
- * @desc Verify code and enable 2FA, generate recovery backup codes
+ * @desc Verify code and enable 2FA across synchronized User + Entity records, generate recovery backup codes
  */
 router.post('/enable', verifyToken(), async (req, res) => {
   const { code, tempSecret } = req.body;
@@ -49,16 +51,18 @@ router.post('/enable', verifyToken(), async (req, res) => {
   }
 
   try {
-    const { User, Ambulance } = require('../utils/db');
+    const { User, Ambulance, Hospital } = require('../utils/db');
     let entity = null;
     if (req.user.isAmbulance) {
       entity = await Ambulance.findByPk(req.user.id);
+    } else if (req.user.isHospital) {
+      entity = await Hospital.findByPk(req.user.id);
     } else {
       entity = await User.findByPk(req.user.id);
     }
     if (!entity) return res.status(404).json({ error: 'Account not found' });
 
-    // Verify token
+    // Verify token before persisting secret
     const isValid = twoFactor.verifyTOTP(tempSecret, code);
     if (!isValid) {
       return res.status(400).json({ error: 'Invalid authenticator code. Verification failed.' });
@@ -67,19 +71,55 @@ router.post('/enable', verifyToken(), async (req, res) => {
     // Generate backup codes
     const { plainCodes, hashedCodes } = await twoFactor.generateBackupCodes();
 
-    // Enable MFA
+    // Persist confirmed 2FA secret on primary record
     entity.totp_secret = tempSecret;
-    entity.backup_codes = hashedCodes;
+    if ('backup_codes' in entity || (!req.user.isAmbulance && !req.user.isHospital)) {
+      entity.backup_codes = hashedCodes;
+    }
     await entity.save();
+
+    // Cross-synchronize totp_secret with linked entity / user so Login always matches
+    if (!req.user.isAmbulance && !req.user.isHospital && entity) {
+      if (entity.hospital_id) {
+        const linkedHospital = await Hospital.findByPk(entity.hospital_id).catch(() => null);
+        if (linkedHospital) {
+          linkedHospital.totp_secret = tempSecret;
+          await linkedHospital.save().catch(() => {});
+        }
+      } else if (entity.role === 'paramedic' && entity.email) {
+        const prefix = String(entity.email).split('@')[0].replace(/[\s\-_]+/g, '').toLowerCase();
+        const allAmbs = await Ambulance.findAll().catch(() => []);
+        const linkedAmb = (allAmbs || []).find(a => a && a.vehicleNo && a.vehicleNo.replace(/[\s\-_]+/g, '').toLowerCase() === prefix);
+        if (linkedAmb) {
+          linkedAmb.totp_secret = tempSecret;
+          await linkedAmb.save().catch(() => {});
+        }
+      }
+    } else if (req.user.isAmbulance && entity?.vehicleNo) {
+      const ambEmail = `${entity.vehicleNo.replace(/[\s\-_]+/g, '').toLowerCase()}@rescuelink.com`;
+      const linkedUser = await User.findOne({ where: { email: ambEmail } }).catch(() => null);
+      if (linkedUser) {
+        linkedUser.totp_secret = tempSecret;
+        linkedUser.backup_codes = hashedCodes;
+        await linkedUser.save().catch(() => {});
+      }
+    } else if (req.user.isHospital && entity?.id) {
+      const linkedUser = await User.findOne({ where: { hospital_id: entity.id, role: 'hospital_admin' } }).catch(() => null);
+      if (linkedUser) {
+        linkedUser.totp_secret = tempSecret;
+        linkedUser.backup_codes = hashedCodes;
+        await linkedUser.save().catch(() => {});
+      }
+    }
 
     // Audit log
     await AuditLog.create({
-      user_id: req.user.isAmbulance ? null : entity.id,
+      user_id: (req.user.isAmbulance || req.user.isHospital) ? null : entity.id,
       action: 'MFA_ENABLED',
-      resource: req.user.isAmbulance ? 'Ambulance' : 'User',
+      resource: req.user.isAmbulance ? 'Ambulance' : req.user.isHospital ? 'Hospital' : 'User',
       resource_id: entity.id,
       ip_address: req.ip || req.connection.remoteAddress,
-      details: { email: req.user.isAmbulance ? entity.vehicleNo : entity.email }
+      details: { email: req.user.isAmbulance ? entity.vehicleNo : (entity.email || entity.name) }
     });
 
     return res.json({
