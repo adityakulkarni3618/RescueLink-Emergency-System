@@ -45,10 +45,21 @@ router.get('/pending-verifications', verifyToken(['city_admin']), async (req, re
       });
     }
 
+    const sanitizeWithMfaFlag = (record) => {
+      const plain = typeof record.toJSON === 'function' ? record.toJSON() : { ...record };
+      const hasMfa = Boolean(plain.totp_secret);
+      delete plain.password;
+      delete plain.totp_secret;
+      delete plain.backup_codes;
+      delete plain.refresh_token;
+      plain.mfa_configured = hasMfa;
+      return plain;
+    };
+
     return res.json({
       success: true,
-      pendingAmbulances,
-      pendingHospitals
+      pendingAmbulances: (pendingAmbulances || []).map(sanitizeWithMfaFlag),
+      pendingHospitals: (pendingHospitals || []).map(sanitizeWithMfaFlag)
     });
   } catch (err) {
     console.error('[VERIFICATION ERROR] Failed to fetch pending units:', err);
@@ -273,6 +284,105 @@ router.post('/reset-unit-mfa', verifyToken(['city_admin']), async (req, res) => 
   } catch (err) {
     console.error('[VERIFICATION MFA RESET ERROR]', err);
     return res.status(500).json({ error: 'Failed to reset unit 2FA' });
+  }
+});
+
+/**
+ * @route POST /api/admin/message-unit
+ * @desc War Room sends an official directive / verification message to a Hospital, Ambulance, or Patient
+ */
+router.post('/message-unit', verifyToken(['city_admin']), async (req, res) => {
+  const { unitId, unitType, subject, message, priority = 'NORMAL', sendSms = false } = req.body;
+  if (!unitId || !unitType || !message || !String(message).trim()) {
+    return res.status(400).json({ error: 'unitId, unitType, and message are required' });
+  }
+
+  try {
+    const reqio = req.app.get('io');
+    const { notifyEntity, createSystemNotification } = require('../utils/systemNotifications');
+    const whatsappService = require('../utils/whatsapp');
+
+    let entity = null;
+    let displayLabel = '';
+    let phone = '';
+
+    if (unitType === 'hospital') {
+      entity = await Hospital.findByPk(unitId);
+      if (!entity) return res.status(404).json({ error: 'Hospital record not found' });
+      displayLabel = entity.name;
+      phone = entity.contact_number || '';
+    } else if (unitType === 'ambulance') {
+      entity = await Ambulance.findByPk(unitId);
+      if (!entity) return res.status(404).json({ error: 'Ambulance record not found' });
+      displayLabel = `${entity.vehicleNo} (${entity.driverName || 'Unit'})`;
+      phone = entity.contactInfo || '';
+    } else if (unitType === 'patient' || unitType === 'user') {
+      entity = await User.findByPk(unitId);
+      if (!entity) return res.status(404).json({ error: 'User record not found' });
+      displayLabel = entity.name || entity.email;
+      phone = entity.mobile || '';
+    } else {
+      return res.status(400).json({ error: 'Invalid unitType (expected hospital|ambulance|patient)' });
+    }
+
+    const payload = {
+      id: `WR-MSG-${Date.now()}`,
+      unitId: entity.id,
+      unitType,
+      targetLabel: displayLabel,
+      subject: (subject && String(subject).trim()) || 'War Room Official Directive',
+      message: String(message).trim(),
+      priority,
+      senderName: req.user.name || req.user.email || 'War Room Commander',
+      timestamp: new Date().toISOString()
+    };
+
+    createSystemNotification(entity.id, unitType, payload.subject, payload.message, payload);
+    if (unitType === 'ambulance' && entity.vehicleNo) {
+      createSystemNotification(entity.vehicleNo, 'ambulance', payload.subject, payload.message, payload);
+    }
+
+    await notifyEntity(entity, 'warroom-direct-message', payload, reqio);
+    if (reqio) {
+      if (unitType === 'ambulance' && entity.vehicleNo) {
+        reqio.to(`ambulance:${entity.vehicleNo}`).emit('warroom-direct-message', payload);
+      }
+      reqio.to('admin_warroom').emit('warroom-direct-message-sent', payload);
+    }
+
+    let smsDispatched = false;
+    if (sendSms && phone) {
+      try {
+        await whatsappService.sendSMS(phone, `[RESCUELINK WAR ROOM - ${priority}] ${payload.subject}: ${payload.message}`);
+        smsDispatched = true;
+      } catch (smsErr) {
+        console.warn('[WAR ROOM DIRECT SMS WARN]', smsErr.message);
+      }
+    }
+
+    await AuditLog.create({
+      user_id: req.user.id,
+      action: 'WARROOM_DIRECT_MESSAGE',
+      resource: unitType === 'hospital' ? 'Hospital' : unitType === 'ambulance' ? 'Ambulance' : 'User',
+      resource_id: entity.id,
+      details: {
+        targetLabel: displayLabel,
+        subject: payload.subject,
+        priority,
+        smsDispatched,
+        sentBy: req.user.email
+      }
+    });
+
+    return res.json({
+      success: true,
+      message: `Directive delivered to ${displayLabel}${smsDispatched ? ' (Socket + Queue + SMS)' : ' (Socket + Queue)'}.`,
+      payload,
+      smsDispatched
+    });
+  } catch (err) {
+    console.error('[WAR ROOM MESSAGE ERROR]', err);
+    return res.status(500).json({ error: 'Failed to send War Room message' });
   }
 });
 
