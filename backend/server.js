@@ -2411,6 +2411,12 @@ io.on('connection', (socket) => {
     delete ambulances[`registry_amb_${unitId}`];
 
     ambulances[socket.id] = { ...data, ...registryData, location: { lat, lng }, socketId: socket.id, available: true };
+    if (registryData.id) socket.join(`ambulance:${registryData.id}`);
+    if (ambulanceRecord?.id) {
+      socket.join(`ambulance:${ambulanceRecord.id}`);
+      socket.join(`entity:${ambulanceRecord.id}`);
+    }
+    if (registryData.vehicleNo) socket.join(`ambulance:${registryData.vehicleNo}`);
 
     const activeMission = Object.values(activeRequests).find(r => r.unitId === unitId && r.status !== 'completed');
     if (activeMission) {
@@ -2508,6 +2514,7 @@ io.on('connection', (socket) => {
     hospitals[socket.id] = { ...data, ...registryData, pos: { lat: data.lat || data.pos?.lat || account?.lat, lng: data.lng || data.pos?.lng || account?.lng }, socketId: socket.id, isBusy: false, isOnline: true, _isRegistryEntry: false };
     socket.join('global_hospitals');
     socket.join(`hospital:${id}`);
+    socket.join(`entity:${id}`);
     // Remove pre-loaded registry entry since this hospital is now live
     const registryKey = `registry_${id}`;
     if (hospitals[registryKey]) {

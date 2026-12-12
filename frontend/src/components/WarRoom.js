@@ -487,48 +487,52 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
 
   /* ── Main dashboard ─────────────────────────────────────────────── */
   return (
-    <div style={{ height: '100vh', background: '#020611', fontFamily: "'Rajdhani', sans-serif", color: '#e0eaff', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div className="warroom-shell" style={{ minHeight: '100vh', background: '#020611', fontFamily: "'Rajdhani', sans-serif", color: '#e0eaff', display: 'flex', flexDirection: 'column', overflowX: 'hidden' }}>
       <style>{`
-        @media (max-width: 768px) {
+        @media (min-width: 1025px) {
+          .warroom-shell { height: 100vh; overflow: hidden; }
+        }
+        @media (max-width: 1024px) {
+          .warroom-shell { height: auto !important; overflow-y: auto !important; }
           .warroom-grid {
             grid-template-columns: 1fr !important;
-            overflow-y: auto !important;
+            overflow: visible !important;
           }
         }
       `}</style>
 
       {/* ── Header ── */}
-      <div style={{ background: 'rgba(5,20,10,0.98)', borderBottom: '1px solid rgba(0,255,136,0.2)', padding: '10px 24px', display: 'flex', alignItems: 'center', gap: 16, minHeight: 62, height: 'auto', flexWrap: 'wrap', flexShrink: 0 }}>
+      <div style={{ background: 'rgba(5,20,10,0.98)', borderBottom: '1px solid rgba(0,255,136,0.2)', padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12, minHeight: 62, height: 'auto', flexWrap: 'wrap', flexShrink: 0 }}>
         <div style={{ fontSize: 24 }}>🏛️</div>
-        <div>
-          <div style={{ fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 700, color: '#88ff88', letterSpacing: '0.1em' }}>GOVERNMENT WAR ROOM — CITY ADMINISTRATION</div>
-          <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'" }}>RESCUELINK ENTERPRISE v2.0 — FLEET COMMAND & ANALYTICS</div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 700, color: '#88ff88', letterSpacing: '0.08em' }}>GOVERNMENT WAR ROOM — CITY ADMINISTRATION</div>
+          <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.45)', fontFamily: "'Share Tech Mono'" }}>RESCUELINK ENTERPRISE v2.0 — FLEET COMMAND & AUTHORITY</div>
         </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {[['USERS', connectedRoles.user, '0,255,136'], ['AMBULANCES', connectedRoles.ambulance, '255,107,53'], ['HOSPITALS', connectedRoles.hospital, '0,200,255']].map(([label, val, c]) => (
-            <div key={label} style={{ textAlign: 'center', padding: '5px 12px', background: `rgba(${c},0.07)`, border: `1px solid rgba(${c},0.2)`, borderRadius: 6 }}>
+            <div key={label} style={{ textAlign: 'center', padding: '4px 10px', background: `rgba(${c},0.07)`, border: `1px solid rgba(${c},0.2)`, borderRadius: 6 }}>
               <div style={{ fontSize: 8, color: `rgba(${c},0.6)`, fontFamily: "'Orbitron'", letterSpacing: '0.08em' }}>{label}</div>
-              <div style={{ fontSize: 18, fontWeight: 900, color: `rgb(${c})`, fontFamily: "'Orbitron'" }}>{val}</div>
+              <div style={{ fontSize: 16, fontWeight: 900, color: `rgb(${c})`, fontFamily: "'Orbitron'" }}>{val}</div>
             </div>
           ))}
           
           {/* Action buttons embedded natively in the flex layout */}
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginLeft: 15 }}>
-            <button onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10, borderColor: 'rgba(0,255,136,0.3)', color: '#00ff88' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 10px', fontSize: 10, borderColor: 'rgba(0,255,136,0.3)', color: '#00ff88' }}>
               ROLE 🔄
             </button>
-            <button onClick={onShowSecurity} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10, borderColor: 'rgba(0,255,136,0.3)', color: '#00ff88' }}>
+            <button onClick={onShowSecurity} className="rl-btn-secondary" style={{ height: 32, padding: '0 10px', fontSize: 10, borderColor: 'rgba(0,255,136,0.3)', color: '#00ff88' }}>
               SECURITY 🛡️
             </button>
-            <button onClick={onLogout} className="rl-btn-primary" style={{ height: 32, padding: '0 12px', fontSize: 10, background: 'linear-gradient(135deg, #ff4444 0%, #cc0000 100%)', border: 'none', color: '#fff' }}>
+            <button onClick={onLogout} className="rl-btn-primary" style={{ height: 32, padding: '0 10px', fontSize: 10, background: 'linear-gradient(135deg, #ff4444 0%, #cc0000 100%)', border: 'none', color: '#fff' }}>
               LOGOUT ⏻
             </button>
           </div>
         </div>
       </div>
 
-      {/* ── KPI Strip ── */}
-      <div style={{ display: 'flex', gap: 10, padding: '10px 18px', background: 'rgba(0,0,0,0.35)', borderBottom: '1px solid rgba(0,200,255,0.07)', flexShrink: 0 }}>
+      {/* ── KPI Strip (Responsive Auto-Fit Grid) ── */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10, padding: '10px 14px', background: 'rgba(0,0,0,0.35)', borderBottom: '1px solid rgba(0,200,255,0.07)', flexShrink: 0 }}>
         <KpiCard label="TOTAL MISSIONS" value={kpis.total} icon="📋" color="0,200,255" />
         <KpiCard label="ACTIVE NOW" value={kpis.active} icon="🔴" color="255,107,53" />
         <KpiCard label="COMPLETED" value={kpis.completed} icon="✅" color="0,255,136" />
@@ -541,11 +545,11 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
       <div className="warroom-grid" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 14, padding: 14, flex: 1, overflow: 'hidden', minHeight: 0 }}>
 
         {/* Left column: Tabs + Content */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
           
           {/* Tabs */}
-          <div style={{ display: 'flex', gap: 10, flexShrink: 0, borderBottom: '1px solid rgba(0,200,255,0.1)', paddingBottom: 10, position: 'relative', alignItems: 'center' }}>
-            <div className="desktop-nav-group" style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 8, flexShrink: 0, borderBottom: '1px solid rgba(0,200,255,0.1)', paddingBottom: 10, position: 'relative', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="desktop-nav-group" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {[
                 { id: 'map', label: '🌍 LIVE FLEET & HEATMAP' },
                 { id: 'mass_casualty', label: '⚠️ DISASTER & MASS CASUALTY' },
@@ -1126,7 +1130,7 @@ function RegistryPanel() {
     try {
       let url = '';
       if (entityTab === 'hospitals') url = `${SERVER_URL}/api/hospitals/all`;
-      else if (entityTab === 'ambulances') url = `${SERVER_URL}/api/ambulances`;
+      else if (entityTab === 'ambulances') url = `${SERVER_URL}/api/ambulances/all`;
       else url = `${SERVER_URL}/api/users`;
 
       const res = await fetch(url, { headers });
@@ -1234,6 +1238,59 @@ function RegistryPanel() {
       fetchData();
     } catch (err) { showToast('Update failed', 'error'); }
     finally { setActionLoading(null); }
+  };
+
+  const handleQuickMessage = async (row) => {
+    const unitType = entityTab === 'hospitals' ? 'hospital' : entityTab === 'ambulances' ? 'ambulance' : 'patient';
+    const label = row.name || row.vehicleNo || row.email;
+    const text = window.prompt(`Official War Room message to ${label}:`);
+    if (!text || !text.trim()) return;
+    try {
+      const res = await fetch(`${SERVER_URL}/api/admin/message-unit`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          unitId: row.id,
+          unitType,
+          subject: 'War Room Registry Directive',
+          message: text.trim(),
+          priority: 'URGENT',
+          sendSms: true
+        })
+      });
+      const d = await res.json();
+      if (res.ok && d.success) showToast(d.message);
+      else showToast(d.error || 'Message failed', 'error');
+    } catch {
+      showToast('Failed to send message', 'error');
+    }
+  };
+
+  const handleQuickResetMfa = async (row) => {
+    if (entityTab === 'patients') return;
+    const unitType = entityTab === 'hospitals' ? 'hospital' : 'ambulance';
+    try {
+      const res = await fetch(`${SERVER_URL}/api/admin/reset-unit-mfa`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ unitId: row.id, unitType })
+      });
+      const d = await res.json();
+      if (res.ok && d.success) showToast(d.message);
+      else showToast(d.error || '2FA reset failed', 'error');
+    } catch {
+      showToast('2FA reset failed', 'error');
+    }
+  };
+
+  const handleQuickCall = (row) => {
+    const phone = row.contact_number || row.contactInfo || row.mobile;
+    if (phone) {
+      window.location.href = `tel:${String(phone).replace(/\s+/g, '')}`;
+      showToast(`Dialing ${phone}`);
+    } else {
+      showToast('No phone number recorded', 'error');
+    }
   };
 
   const exportPDF = () => {
@@ -1350,8 +1407,22 @@ function RegistryPanel() {
         <td style={{ ...S.td, fontSize: 10, color: 'rgba(160,200,255,0.5)' }}>{regDate}</td>
         <td style={{ ...S.td, whiteSpace: 'nowrap' }}>
           <div style={{ display: 'flex', gap: 4 }}>
-            <button onClick={() => setViewModal(row)} style={{ ...S.btn('0,200,255'), padding: '4px 8px' }} title="View">👁</button>
-            <button onClick={() => { setEditModal(row); setEditForm(entityTab === 'hospitals' ? { name: row.name, city: row.city, state: row.state, icu_beds: row.icu_beds, total_beds: row.total_beds, ventilators: row.ventilators, contact_number: row.contact_number } : entityTab === 'ambulances' ? { driverName: row.driverName, type: row.type, contactInfo: row.contactInfo } : { name: row.name, mobile: row.mobile, blood_group: row.blood_group, gender: row.gender }); }} style={{ ...S.btn('255,184,0'), padding: '4px 8px' }} title="Edit">✏️</button>
+            <button onClick={() => setViewModal(row)} style={{ ...S.btn('0,200,255'), padding: '4px 8px' }} title="View Details">👁</button>
+            <button onClick={() => {
+              setEditModal(row);
+              setEditForm(
+                entityTab === 'hospitals'
+                  ? { name: row.name, license_number: row.license_number || '', city: row.city || '', state: row.state || '', address: row.address || '', lat: row.lat ?? '', lng: row.lng ?? '', icu_beds: row.icu_beds || 0, total_beds: row.total_beds || 0, ventilators: row.ventilators || 0, contact_number: row.contact_number || '' }
+                  : entityTab === 'ambulances'
+                  ? { vehicleNo: row.vehicleNo, driverName: row.driverName, type: row.type, contactInfo: row.contactInfo || '', station_name: row.station_name || '', latitude: row.latitude ?? '', longitude: row.longitude ?? '', licenseNumber: row.license_number || '' }
+                  : { name: row.name, mobile: row.mobile || '', blood_group: row.blood_group || '', gender: row.gender || '' }
+              );
+            }} style={{ ...S.btn('255,184,0'), padding: '4px 8px' }} title="Edit Credentials">✏️</button>
+            <button onClick={() => handleQuickMessage(row)} style={{ ...S.btn('167,139,250'), padding: '4px 8px' }} title="Send Official Message">💬</button>
+            <button onClick={() => handleQuickCall(row)} style={{ ...S.btn('0,255,136'), padding: '4px 8px' }} title="Call Hotline">📞</button>
+            {entityTab !== 'patients' && (
+              <button onClick={() => handleQuickResetMfa(row)} style={{ ...S.btn('245,158,11'), padding: '4px 8px' }} title="Reset 2FA QR">↺</button>
+            )}
             {isActive
               ? <button disabled={isLoadingS} onClick={() => handleSuspend(row)} style={{ ...S.btn('255,68,68'), padding: '4px 8px', opacity: isLoadingS ? 0.5 : 1 }} title="Suspend">⏸</button>
               : <button disabled={isLoadingR} onClick={() => handleRestore(row)} style={{ ...S.btn('0,255,136'), padding: '4px 8px', opacity: isLoadingR ? 0.5 : 1 }} title="Restore">▶</button>
@@ -1778,7 +1849,7 @@ function AuthorityRegistrationForm() {
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 32, maxWidth: 900 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 28, maxWidth: 960 }}>
       {/* Registration Form */}
       <div>
         <div style={{ fontFamily: "'Orbitron'", fontSize: 11, color: '#00ff88', marginBottom: 16, letterSpacing: '0.08em' }}>➕ REGISTER NEW AUTHORITY</div>

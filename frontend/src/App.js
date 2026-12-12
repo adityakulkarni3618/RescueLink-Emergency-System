@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { io } from 'socket.io-client';
 import { API_BASE_URL, SOCKET_URL } from './config/api';
+import { COUNTRY_STANDARDS, detectDefaultCountryCode, getCountryStandard, setSelectedCountryCode } from './config/globalStandards';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import AmbulanceStreamer from './components/AmbulanceStreamer';
 import HospitalDashboard from './components/HospitalDashboard';
@@ -2208,6 +2209,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
 function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
   const [ambulances, setAmbulances] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [regionCode, setRegionCode] = useState(() => detectDefaultCountryCode());
+  const countryStd = getCountryStandard(regionCode);
 
   useEffect(() => {
     const fetchAmbulances = async () => {
@@ -2243,31 +2246,58 @@ function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
 
       {/* Main Header */}
       <header className="rl-page-header" style={{
-        padding: '20px 40px', borderBottom: '1px solid rgba(255,107,53,0.25)',
+        padding: '16px 24px', borderBottom: '1px solid rgba(255,107,53,0.25)',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        background: 'rgba(25,10,5,0.75)', backdropFilter: 'blur(10px)', zIndex: 10
+        background: 'rgba(25,10,5,0.78)', backdropFilter: 'blur(10px)', zIndex: 10, gap: 12
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ fontSize: 24 }}>🚑</div>
           <div>
             <h1 style={{ fontFamily: "'Orbitron'", fontSize: 18, letterSpacing: '0.15em', color: '#ff6b35', margin: 0 }}>RESCUELINK</h1>
-            <span style={{ fontSize: 9, letterSpacing: '0.2em', color: 'rgba(255,180,160,0.5)', fontFamily: "'Share Tech Mono'" }}>PARAMEDIC FLEET HUB</span>
+            <span style={{ fontSize: 9, letterSpacing: '0.2em', color: 'rgba(255,180,160,0.5)', fontFamily: "'Share Tech Mono'" }}>PARAMEDIC FLEET HUB • {countryStd.name.toUpperCase()}</span>
           </div>
         </div>
-        <button onClick={onBack} className="rl-btn-secondary rl-page-header-right" style={{ padding: '8px 16px', fontSize: 11 }}>
-          ← MAIN PORTAL
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <LanguageSwitcher compact />
+          <select
+            aria-label="Region"
+            value={regionCode}
+            onChange={(e) => { setRegionCode(e.target.value); setSelectedCountryCode(e.target.value); }}
+            style={{ background: '#0b1426', border: '1px solid rgba(255,107,53,0.35)', borderRadius: 6, color: '#ffb888', fontSize: 11, padding: '6px 8px', cursor: 'pointer' }}
+          >
+            {COUNTRY_STANDARDS.map(c => <option key={c.code} value={c.code}>{c.flag} {c.code} ({c.ambulanceNumber})</option>)}
+          </select>
+          <button onClick={onBack} className="rl-btn-secondary rl-page-header-right" style={{ padding: '8px 14px', fontSize: 11 }}>
+            ← MAIN PORTAL
+          </button>
+        </div>
       </header>
 
       {/* Hero / Action Panel */}
-      <div style={{ display: 'flex', flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '40px 20px', zIndex: 1 }}>
-        <div className="rl-card" style={{ width: '100%', maxWidth: 540, padding: 32, textAlign: 'center', border: '1px solid rgba(255,107,53,0.3)', background: 'rgba(15,8,4,0.9)' }}>
-          <div style={{ fontSize: 50, marginBottom: 12 }}>📟</div>
-          <h2 style={{ fontFamily: "'Orbitron'", color: '#ff6b35', fontSize: 22, letterSpacing: '0.1em', margin: '0 0 10px' }}>PARAMEDIC DISPATCH COMMAND</h2>
-          <p style={{ color: 'rgba(255,200,180,0.7)', fontSize: 13, lineHeight: 1.5, marginBottom: 24 }}>
-            Access driver log sheets, monitor active ambulance status, and configure mandatory 2FA. Drivers must register and obtain verification prior to receiving dispatches.
+      <div style={{ display: 'flex', flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '28px 16px', zIndex: 1 }}>
+        <div className="rl-card" style={{ width: '100%', maxWidth: 680, padding: '28px 24px', textAlign: 'center', border: '1px solid rgba(255,107,53,0.35)', background: 'rgba(15,8,4,0.92)' }}>
+          <div style={{ fontSize: 48, marginBottom: 10 }}>📟</div>
+          <h2 style={{ fontFamily: "'Orbitron'", color: '#ff6b35', fontSize: 'clamp(17px, 3vw, 22px)', letterSpacing: '0.1em', margin: '0 0 10px' }}>PARAMEDIC DISPATCH COMMAND</h2>
+          <p style={{ color: 'rgba(255,200,180,0.78)', fontSize: 13.5, lineHeight: 1.55, marginBottom: 20 }}>
+            Real-time 10 km Uber-style dispatch queue, Bluetooth/BLE patient vitals telemetry, automated NEWS2 triage alerts, smart green-corridor signal preemption, and hospital rerouting.
           </p>
-          <div className="rl-two-btn-row" style={{ display: 'flex', gap: 16 }}>
+
+          {/* 4-Step Operational Onboarding Pipeline */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginBottom: 22, textAlign: 'left' }}>
+            {[
+              ['1. REGISTER', 'Submit Vehicle Plate & base GPS'],
+              ['2. 2FA QR', 'One-time Authenticator scan'],
+              ['3. WAR ROOM', 'Admin verifies license & approves'],
+              ['4. GO LIVE', 'Sign in with Vehicle Plate No.']
+            ].map(([step, hint]) => (
+              <div key={step} style={{ padding: 10, borderRadius: 8, background: 'rgba(255,107,53,0.06)', border: '1px solid rgba(255,107,53,0.2)' }}>
+                <div style={{ fontFamily: "'Orbitron'", fontSize: 10, color: '#ff8855', fontWeight: 700 }}>{step}</div>
+                <div style={{ fontSize: 11, color: 'rgba(255,215,195,0.7)', marginTop: 3 }}>{hint}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rl-two-btn-row" style={{ display: 'flex', gap: 14 }}>
             <button onClick={onLogin} className="rl-btn-primary" style={{ flex: 1, background: 'linear-gradient(135deg, #ff6b35 0%, #dd4b14 100%)', boxShadow: '0 4px 15px rgba(255,107,53,0.2)' }}>
               DRIVER SIGN IN →
             </button>
@@ -2278,30 +2308,31 @@ function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
         </div>
 
         {/* Live status view */}
-        <div className="rl-card" style={{ width: '100%', maxWidth: 800, marginTop: 40, padding: 24, textAlign: 'left' }}>
+        <div className="rl-card" style={{ width: '100%', maxWidth: 880, marginTop: 28, padding: 22, textAlign: 'left' }}>
           <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13, color: '#ff6b35', borderBottom: '1px solid rgba(255,107,53,0.2)', paddingBottom: 8, margin: '0 0 16px' }}>
-            📡 LIVE AMBULANCE NETWORK REGISTRY
+            📡 LIVE VERIFIED AMBULANCE NETWORK ({ambulances.length})
           </h3>
           {loading ? (
             <div style={{ color: 'rgba(255,200,180,0.5)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>Pinging fleet transponders...</div>
           ) : ambulances.length === 0 ? (
-            <div style={{ color: 'rgba(255,200,180,0.5)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>No ambulance units online.</div>
+            <div style={{ color: 'rgba(255,200,180,0.5)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>No verified ambulance units online yet. Register a unit above and approve it in War Room.</div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
               {ambulances.map(a => (
                 <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', padding: 12, background: 'rgba(255,255,255,0.02)', borderRadius: 8, border: '1px solid rgba(255,107,53,0.15)' }}>
                   <div>
                     <div style={{ fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', color: '#ff6b35' }}>{a.vehicleNo}</div>
-                    <div style={{ fontSize: 10, color: 'rgba(255,200,180,0.6)', marginTop: 2 }}>{a.driverName} · {a.type}</div>
+                    <div style={{ fontSize: 11, color: 'rgba(255,200,180,0.75)', marginTop: 2 }}>{a.driverName} · {a.type}</div>
+                    <div style={{ fontSize: 10, color: 'rgba(255,200,180,0.5)', marginTop: 2 }}>{a.station_name || 'Verified Base'}</div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center' }}>
                     <span style={{
-                      fontSize: 8, fontFamily: "'Share Tech Mono'", fontWeight: 'bold', padding: '3px 8px', borderRadius: 4,
+                      fontSize: 9, fontFamily: "'Share Tech Mono'", fontWeight: 'bold', padding: '3px 8px', borderRadius: 4,
                       background: !!a.is_active ? 'rgba(0,255,136,0.1)' : 'rgba(180,120,50,0.15)',
                       color: !!a.is_active ? '#00ff88' : '#ffb800',
                       border: `1px solid ${!!a.is_active ? '#00ff88' : '#ffb800'}`
                     }}>
-                      {!!a.is_active ? 'REGISTERED ✔' : 'OFF DUTY'}
+                      {!!a.is_active ? 'ONLINE ✔' : 'OFF DUTY'}
                     </span>
                   </div>
                 </div>
@@ -2318,6 +2349,8 @@ function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
 function HospitalLandingHomepage({ onLogin, onRegister, onBack }) {
   const [hospitals, setHospitals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [regionCode, setRegionCode] = useState(() => detectDefaultCountryCode());
+  const countryStd = getCountryStandard(regionCode);
 
   useEffect(() => {
     const fetchHospitals = async () => {
@@ -2353,31 +2386,58 @@ function HospitalLandingHomepage({ onLogin, onRegister, onBack }) {
 
       {/* Main Header */}
       <header className="rl-page-header" style={{
-        padding: '20px 40px', borderBottom: '1px solid rgba(0,200,255,0.25)',
+        padding: '16px 24px', borderBottom: '1px solid rgba(0,200,255,0.25)',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        background: 'rgba(5,20,40,0.75)', backdropFilter: 'blur(10px)', zIndex: 10
+        background: 'rgba(5,20,40,0.78)', backdropFilter: 'blur(10px)', zIndex: 10, gap: 12
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ fontSize: 24 }}>🏥</div>
           <div>
             <h1 style={{ fontFamily: "'Orbitron'", fontSize: 18, letterSpacing: '0.15em', color: '#00c8ff', margin: 0 }}>RESCUELINK</h1>
-            <span style={{ fontSize: 9, letterSpacing: '0.2em', color: 'rgba(160,200,255,0.5)', fontFamily: "'Share Tech Mono'" }}>MEDICAL COMMAND GATEWAY</span>
+            <span style={{ fontSize: 9, letterSpacing: '0.2em', color: 'rgba(160,200,255,0.5)', fontFamily: "'Share Tech Mono'" }}>MEDICAL COMMAND GATEWAY • {countryStd.ehrStandard}</span>
           </div>
         </div>
-        <button onClick={onBack} className="rl-btn-secondary rl-page-header-right" style={{ padding: '8px 16px', fontSize: 11 }}>
-          ← MAIN PORTAL
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <LanguageSwitcher compact />
+          <select
+            aria-label="Region"
+            value={regionCode}
+            onChange={(e) => { setRegionCode(e.target.value); setSelectedCountryCode(e.target.value); }}
+            style={{ background: '#071426', border: '1px solid rgba(0,200,255,0.35)', borderRadius: 6, color: '#00c8ff', fontSize: 11, padding: '6px 8px', cursor: 'pointer' }}
+          >
+            {COUNTRY_STANDARDS.map(c => <option key={c.code} value={c.code}>{c.flag} {c.code} ({c.ehrStandard})</option>)}
+          </select>
+          <button onClick={onBack} className="rl-btn-secondary rl-page-header-right" style={{ padding: '8px 14px', fontSize: 11 }}>
+            ← MAIN PORTAL
+          </button>
+        </div>
       </header>
 
       {/* Hero / Action Panel */}
-      <div style={{ display: 'flex', flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '40px 20px', zIndex: 1 }}>
-        <div className="rl-card" style={{ width: '100%', maxWidth: 540, padding: 32, textAlign: 'center', border: '1px solid rgba(0,200,255,0.3)', background: 'rgba(4,10,24,0.9)' }}>
-          <div style={{ fontSize: 50, marginBottom: 12 }}>🏢</div>
-          <h2 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', fontSize: 22, letterSpacing: '0.1em', margin: '0 0 10px' }}>HOSPITAL EMERGENCY COMMAND</h2>
-          <p style={{ color: 'rgba(160,200,255,0.7)', fontSize: 13, lineHeight: 1.5, marginBottom: 24 }}>
-            Synchronize ER trauma bay capacity, assign incoming physicians, and lock resources for in-transit ICU ambulances. All medical portals require authorized coordinator credentials.
+      <div style={{ display: 'flex', flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '28px 16px', zIndex: 1 }}>
+        <div className="rl-card" style={{ width: '100%', maxWidth: 680, padding: '28px 24px', textAlign: 'center', border: '1px solid rgba(0,200,255,0.35)', background: 'rgba(4,10,24,0.92)' }}>
+          <div style={{ fontSize: 48, marginBottom: 10 }}>🏢</div>
+          <h2 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', fontSize: 'clamp(17px, 3vw, 22px)', letterSpacing: '0.1em', margin: '0 0 10px' }}>HOSPITAL EMERGENCY COMMAND</h2>
+          <p style={{ color: 'rgba(160,200,255,0.78)', fontSize: 13.5, lineHeight: 1.55, marginBottom: 20 }}>
+            Synchronize ER trauma bay capacity, assign attending clinicians, lock ICU/OT/blood-bank readiness live with inbound paramedics, and export HL7 FHIR R4 + {countryStd.privacyStandard} handover bundles.
           </p>
-          <div className="rl-two-btn-row" style={{ display: 'flex', gap: 16 }}>
+
+          {/* 4-Step Activation Flow */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginBottom: 22, textAlign: 'left' }}>
+            {[
+              ['1. REGISTER', 'Submit Reg No, GPS & bed counts'],
+              ['2. 2FA QR', 'One-time Authenticator scan'],
+              ['3. WAR ROOM', 'Authority verifies credentials'],
+              ['4. ADMIT LIVE', 'Sign in with Reg No. or Email']
+            ].map(([step, hint]) => (
+              <div key={step} style={{ padding: 10, borderRadius: 8, background: 'rgba(0,200,255,0.06)', border: '1px solid rgba(0,200,255,0.2)' }}>
+                <div style={{ fontFamily: "'Orbitron'", fontSize: 10, color: '#00c8ff', fontWeight: 700 }}>{step}</div>
+                <div style={{ fontSize: 11, color: 'rgba(190,220,255,0.72)', marginTop: 3 }}>{hint}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rl-two-btn-row" style={{ display: 'flex', gap: 14 }}>
             <button onClick={onLogin} className="rl-btn-primary" style={{ flex: 1, background: 'linear-gradient(135deg, #00c8ff 0%, #0072ff 100%)', boxShadow: '0 4px 15px rgba(0,200,255,0.2)' }}>
               COMMAND SIGN IN →
             </button>
@@ -2388,21 +2448,22 @@ function HospitalLandingHomepage({ onLogin, onRegister, onBack }) {
         </div>
 
         {/* Live status view */}
-        <div className="rl-card" style={{ width: '100%', maxWidth: 800, marginTop: 40, padding: 24, textAlign: 'left' }}>
+        <div className="rl-card" style={{ width: '100%', maxWidth: 880, marginTop: 28, padding: 22, textAlign: 'left' }}>
           <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13, color: '#00c8ff', borderBottom: '1px solid rgba(0,200,255,0.2)', paddingBottom: 8, margin: '0 0 16px' }}>
-            🏥 ACTIVE TRAUMA CENTERS & ICU BEDS
+            🏥 ACTIVE TRAUMA CENTERS & ICU BEDS ({hospitals.length})
           </h3>
           {loading ? (
             <div style={{ color: 'rgba(160,200,255,0.5)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>Pinging trauma databases...</div>
           ) : hospitals.length === 0 ? (
-            <div style={{ color: 'rgba(160,200,255,0.5)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>No clinics registered yet.</div>
+            <div style={{ color: 'rgba(160,200,255,0.5)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>No verified clinics registered yet.</div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
               {hospitals.map(h => (
                 <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: 12, background: 'rgba(255,255,255,0.02)', borderRadius: 8, border: '1px solid rgba(0,200,255,0.15)' }}>
                   <div>
                     <div style={{ fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', color: '#00c8ff' }}>{h.name}</div>
-                    <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', marginTop: 2 }}>ICU Beds: {h.icu_beds} · Vents: {h.ventilators}</div>
+                    <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.75)', marginTop: 2 }}>ICU: {h.icu_beds || 0} · Vents: {h.ventilators || 0}</div>
+                    <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.5)', marginTop: 2 }}>{h.trauma_tier || 'Trauma ER'} {h.city ? `• ${h.city}` : ''}</div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center' }}>
                     <span style={{ fontSize: 9, fontFamily: "'Share Tech Mono'", color: '#00ff88', background: 'rgba(0,255,136,0.1)', padding: '3px 8px', borderRadius: 4, border: '1px solid #00ff88' }}>
@@ -2424,6 +2485,9 @@ function LandingHomepage({ onSelectRole }) {
   const [ambulances, setAmbulances] = useState([]);
   const [hospitals, setHospitals] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [directorySearch, setDirectorySearch] = useState('');
+  const [regionCode, setRegionCode] = useState(() => detectDefaultCountryCode());
+  const countryStd = getCountryStandard(regionCode);
 
   useEffect(() => {
     // Clear legacy local storage cache containing demo seed entities
@@ -2479,6 +2543,12 @@ function LandingHomepage({ onSelectRole }) {
     };
   }, []);
 
+  const totalIcuBeds = hospitals.reduce((acc, h) => acc + (parseInt(h.icu_beds, 10) || 0), 0);
+  const totalVents = hospitals.reduce((acc, h) => acc + (parseInt(h.ventilators, 10) || 0), 0);
+  const q = directorySearch.trim().toLowerCase();
+  const filteredAmbs = ambulances.filter(a => !q || `${a.vehicleNo || ''} ${a.driverName || ''} ${a.station_name || ''} ${a.type || ''}`.toLowerCase().includes(q));
+  const filteredHosps = hospitals.filter(h => !q || `${h.name || ''} ${h.city || ''} ${h.state || ''} ${h.trauma_tier || ''}`.toLowerCase().includes(q));
+
   return (
     <div style={{
       minHeight: '100vh', display: 'flex', flexDirection: 'column',
@@ -2488,6 +2558,43 @@ function LandingHomepage({ onSelectRole }) {
       <style>{styles}</style>
       <ParticleCanvas />
       <div className="scanline" />
+
+      {/* Top Responsive Global Bar */}
+      <header className="rl-page-header" style={{
+        padding: '12px 20px', borderBottom: '1px solid rgba(0,200,255,0.18)',
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12,
+        background: 'rgba(3, 10, 24, 0.82)', backdropFilter: 'blur(10px)', zIndex: 10
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 20 }}>✚</span>
+          <div>
+            <div style={{ fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 800, color: '#00c8ff', letterSpacing: '0.1em' }}>RESCUELINK GLOBAL</div>
+            <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.55)', fontFamily: "'Share Tech Mono'" }}>GOLDEN-HOUR EMERGENCY INFRASTRUCTURE</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <LanguageSwitcher compact />
+          <select
+            aria-label="Global Emergency Standard"
+            value={regionCode}
+            onChange={(e) => { setRegionCode(e.target.value); setSelectedCountryCode(e.target.value); }}
+            style={{ background: '#071426', border: '1px solid rgba(0,200,255,0.35)', borderRadius: 6, color: '#00c8ff', fontSize: 11, padding: '6px 8px', cursor: 'pointer' }}
+          >
+            {COUNTRY_STANDARDS.map(c => (
+              <option key={c.code} value={c.code}>{c.flag} {c.name} ({c.ambulanceNumber}/{c.universalEmergency})</option>
+            ))}
+          </select>
+          <a
+            href={`tel:${countryStd.ambulanceNumber}`}
+            style={{
+              padding: '6px 12px', borderRadius: 6, background: 'rgba(255,68,68,0.16)', border: '1px solid rgba(255,68,68,0.55)',
+              color: '#ff6666', fontFamily: "'Orbitron'", fontSize: 10, fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap'
+            }}
+          >
+            📞 {countryStd.flag} {countryStd.ambulanceNumber} / {countryStd.universalEmergency}
+          </a>
+        </div>
+      </header>
 
       {/* Centered cross emblem */}
       <div style={{ position: 'relative', width: 96, height: 96, margin: '40px auto 20px', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1 }}>
@@ -2513,76 +2620,93 @@ function LandingHomepage({ onSelectRole }) {
       </div>
 
       {/* Hero section */}
-      <div style={{ textShadow: '0 0 10px rgba(0,0,0,0.5)', padding: '10px 20px 30px', textAlign: 'center', zIndex: 1 }}>
+      <div style={{ textShadow: '0 0 10px rgba(0,0,0,0.5)', padding: '6px 16px 36px', textAlign: 'center', zIndex: 1 }}>
         <h1 style={{
-          fontFamily: "'Orbitron', monospace", fontSize: 'clamp(18px, 4vw, 28px)',
-          fontWeight: 900, letterSpacing: '0.15em',
+          fontFamily: "'Orbitron', monospace", fontSize: 'clamp(19px, 3.8vw, 30px)',
+          fontWeight: 900, letterSpacing: '0.12em',
           color: '#00c8ff',
           textShadow: '0 0 20px rgba(0,200,255,0.6)',
-          margin: '0 0 12px'
+          margin: '0 0 10px'
         }}>
           RESCUELINK EMERGENCY CARE SYSTEM
         </h1>
-        <p style={{ color: 'rgba(160,200,255,0.5)', fontSize: 13, letterSpacing: '0.3em', marginTop: 8, fontFamily: "'Share Tech Mono'", textTransform: 'uppercase', marginBottom: 20 }}>
-          NATIONAL HEALTH MISSION — EMERGENCY CONNECTIVITY
+        <p style={{ color: 'rgba(180,215,255,0.75)', fontSize: 13.5, maxWidth: 760, margin: '0 auto 18px', lineHeight: 1.5 }}>
+          Real-time emergency coordination linking <strong>Patients</strong>, <strong>Verified Ambulances (≤10 km)</strong>, <strong>Trauma Hospitals (≤20 km)</strong>, and <strong>City War Rooms</strong> with AI triage, smart traffic green-corridors, and HL7 FHIR R4 interoperability.
         </p>
 
-        {/* Status bar */}
+        {/* Live Telemetry & Compliance Bar */}
         <div style={{
-          display: 'flex', gap: 24, margin: '0 auto 40px', padding: '8px 24px',
-          border: '1px solid rgba(0,200,255,0.15)', borderRadius: 4,
-          background: 'rgba(0,200,255,0.03)', width: 'fit-content', justifyContent: 'center'
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10,
+          maxWidth: 820, margin: '0 auto 28px', padding: '12px 16px',
+          border: '1px solid rgba(0,200,255,0.18)', borderRadius: 10,
+          background: 'rgba(0,200,255,0.04)'
         }}>
           {[
-            ['SYSTEM', 'ONLINE', '#00ff88'],
-            ['NETWORK', 'ACTIVE', '#00c8ff'],
-            ['ALERT', 'STANDBY', '#ffb800']
+            ['VERIFIED FLEET', `${ambulances.length} UNITS`, '#ff6b35'],
+            ['TRAUMA CENTERS', `${hospitals.length} ONLINE`, '#00c8ff'],
+            ['ICU CAPACITY', `${totalIcuBeds} BEDS • ${totalVents} VENT`, '#00ff88'],
+            ['STANDARDS', `${countryStd.ehrStandard}`, '#a78bfa'],
+            ['COMPLIANCE', `${countryStd.privacyStandard}`, '#ffb800']
           ].map(([label, val, color]) => (
-            <div key={label} style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.4)', letterSpacing: '0.2em', fontFamily: "'Share Tech Mono'" }}>{label}</div>
-              <div style={{ fontSize: 13, color, fontWeight: 700, fontFamily: "'Share Tech Mono'", animation: 'pulse-glow 2s ease infinite' }}>{val}</div>
+            <div key={label} style={{ textAlign: 'center', padding: '4px 6px' }}>
+              <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.55)', letterSpacing: '0.14em', fontFamily: "'Share Tech Mono'" }}>{label}</div>
+              <div style={{ fontSize: 12.5, color, fontWeight: 700, fontFamily: "'Orbitron'", marginTop: 3 }}>{val}</div>
             </div>
           ))}
         </div>
 
         {/* Gateways Grid */}
-        <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', justifyContent: 'center', maxWidth: 1200, margin: '0 auto 40px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16, maxWidth: 1200, margin: '0 auto 36px' }}>
           {[
-            { role: 'user', emoji: '🧍', title: 'EMERGENCY SOS', desc: 'Instant AI triage, location mapping, and telemetry request.', color: '#00ff88' },
-            { role: 'ambulance', emoji: '🚑', title: 'PARAMEDIC HUB', desc: 'Driver active duty toggle, vitals streaming, and ER routing.', color: '#ff6b35' },
-            { role: 'hospital', emoji: '🏥', title: 'HOSPITAL COMMAND', desc: 'ER bed tracking, doctor assignments, and locks verification.', color: '#00c8ff' },
-            { role: 'admin', emoji: '🏛️', title: 'WAR ROOM COMMAND', desc: 'Disaster coordinator, spatial logs, and audit logs viewer.', color: '#cc00ff' },
-            { role: 'family', emoji: '👨‍👩‍👧', title: 'FAMILY TRACKER', desc: 'Real-time telemetry, location, and status mapping for families.', color: '#ffb800' }
+            { role: 'user', emoji: '🧍', title: 'EMERGENCY SOS', desc: '1-Tap GPS dispatch, Multilingual Voice SOS, CPR Guide & Patient Account.', color: '#00ff88', badge: 'INSTANT / PATIENT' },
+            { role: 'ambulance', emoji: '🚑', title: 'PARAMEDIC HUB', desc: '10 km Uber-style dispatch, BLE vitals telemetry & smart ER routing.', color: '#ff6b35', badge: 'VEHICLE LOGIN' },
+            { role: 'hospital', emoji: '🏥', title: 'HOSPITAL COMMAND', desc: 'ER bed tracking, team lock, blood bank & FHIR clinical handovers.', color: '#00c8ff', badge: 'REG NO. LOGIN' },
+            { role: 'admin', emoji: '🏛️', title: 'WAR ROOM COMMAND', desc: 'Unit credential verification, authority edits, live dispatch & audit.', color: '#cc00ff', badge: 'GOVT / OPS' },
+            { role: 'family', emoji: '👨‍👩‍👧', title: 'FAMILY TRACKER', desc: 'Real-time ambulance route & live trauma vitals visibility link.', color: '#ffb800', badge: 'LIVE GUARDIAN' }
           ].map(g => (
             <div key={g.role} onClick={() => onSelectRole(g.role)} className="rl-card rl-gateway-card" style={{
-              width: 210, maxWidth: '100%', padding: 24, cursor: 'pointer', display: 'flex', flexDirection: 'column',
-              alignItems: 'center', transition: 'all 0.3s', border: `1px solid rgba(0,200,255,0.2)`
-            }} onMouseEnter={e => { e.currentTarget.style.borderColor = g.color; e.currentTarget.style.boxShadow = `0 0 15px ${g.color}33`; }} onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(0,200,255,0.2)'; e.currentTarget.style.boxShadow = 'none'; }}>
-              <div style={{ fontSize: 36, marginBottom: 12 }}>{g.emoji}</div>
-              <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13, color: g.color, letterSpacing: '0.1em', margin: '0 0 8px' }}>{g.title}</h3>
-              <p style={{ fontSize: 11, color: 'rgba(160,200,255,0.5)', textAlign: 'center', margin: 0, lineHeight: 1.4 }}>{g.desc}</p>
+              width: '100%', padding: 22, cursor: 'pointer', display: 'flex', flexDirection: 'column',
+              alignItems: 'center', transition: 'all 0.25s', border: `1px solid ${g.color}44`,
+              background: 'rgba(6, 16, 38, 0.82)'
+            }} onMouseEnter={e => { e.currentTarget.style.borderColor = g.color; e.currentTarget.style.boxShadow = `0 0 18px ${g.color}33`; e.currentTarget.style.transform = 'translateY(-3px)'; }} onMouseLeave={e => { e.currentTarget.style.borderColor = `${g.color}44`; e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'translateY(0)'; }}>
+              <span style={{ fontSize: 9, fontFamily: "'Share Tech Mono'", color: g.color, border: `1px solid ${g.color}55`, padding: '2px 8px', borderRadius: 10, marginBottom: 10 }}>{g.badge}</span>
+              <div style={{ fontSize: 36, marginBottom: 10 }}>{g.emoji}</div>
+              <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13, color: g.color, letterSpacing: '0.08em', margin: '0 0 8px' }}>{g.title}</h3>
+              <p style={{ fontSize: 12, color: 'rgba(180,210,255,0.72)', textAlign: 'center', margin: 0, lineHeight: 1.45 }}>{g.desc}</p>
             </div>
           ))}
         </div>
 
+        {/* Directory Search Filter */}
+        <div style={{ maxWidth: 1200, margin: '0 auto 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ fontFamily: "'Orbitron'", fontSize: 12, color: 'rgba(160,200,255,0.75)' }}>LIVE VERIFIED EMERGENCY NETWORK</div>
+          <input
+            type="text"
+            value={directorySearch}
+            onChange={(e) => setDirectorySearch(e.target.value)}
+            placeholder="Filter verified hospitals or ambulances by name, city, or plate..."
+            style={{ width: '100%', maxWidth: 380, padding: '8px 12px', borderRadius: 6, background: 'rgba(5,15,40,0.9)', border: '1px solid rgba(0,200,255,0.25)', color: '#e0eaff', fontSize: 12, outline: 'none' }}
+          />
+        </div>
+
         {/* Live Registries split directories */}
-        <div style={{ display: 'flex', gap: 30, maxWidth: 1200, margin: '0 auto', flexWrap: 'wrap', textAlign: 'left' }}>
+        <div className="rl-directory-split" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24, maxWidth: 1200, margin: '0 auto 36px', textAlign: 'left' }}>
           {/* Paramedic Fleet status directory */}
-          <div className="rl-card rl-directory-panel" style={{ flex: 1, minWidth: 340, padding: 24 }}>
-            <h3 style={{ fontFamily: "'Orbitron'", fontSize: 14, color: '#ff6b35', borderBottom: '1px solid rgba(255,107,53,0.3)', paddingBottom: 10, margin: '0 0 16px', letterSpacing: '0.1em' }}>
-              📡 PARAMEDIC FLEET DIRECTORY
+          <div className="rl-card rl-directory-panel" style={{ padding: 22 }}>
+            <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13.5, color: '#ff6b35', borderBottom: '1px solid rgba(255,107,53,0.3)', paddingBottom: 10, margin: '0 0 14px', letterSpacing: '0.08em' }}>
+              📡 PARAMEDIC FLEET DIRECTORY ({filteredAmbs.length})
             </h3>
             {loading ? (
               <div style={{ color: 'rgba(160,200,255,0.4)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>Pinging fleet logs...</div>
-            ) : ambulances.length === 0 ? (
-              <div style={{ color: 'rgba(160,200,255,0.4)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>No ambulance units registered yet.</div>
+            ) : filteredAmbs.length === 0 ? (
+              <div style={{ color: 'rgba(160,200,255,0.5)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>No verified ambulance units online. Register a unit & approve via War Room.</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 300, overflowY: 'auto' }}>
-                {ambulances.map(a => (
-                  <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(0,200,255,0.03)', borderRadius: 6, border: '1px solid rgba(0,200,255,0.1)' }}>
+                {filteredAmbs.map(a => (
+                  <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', background: 'rgba(0,200,255,0.03)', borderRadius: 6, border: '1px solid rgba(0,200,255,0.12)', gap: 8 }}>
                     <div>
                       <div style={{ fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', color: '#00c8ff' }}>{a.vehicleNo}</div>
-                      <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.6)' }}>Driver: {a.driverName} • {a.type}</div>
+                      <div style={{ fontSize: 11.5, color: 'rgba(180,210,255,0.75)' }}>Driver: {a.driverName} • {a.type} • {a.station_name || 'Verified'}</div>
                     </div>
                     <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center' }}>
                       <span style={{ fontSize: 10, fontFamily: "'Share Tech Mono'", color: a.is_active ? '#00ff88' : '#ff3333', background: a.is_active ? 'rgba(0,255,136,0.1)' : 'rgba(255,51,51,0.1)', padding: '3px 8px', borderRadius: 4, border: `1px solid ${a.is_active ? '#00ff88' : '#ff3333'}` }}>
@@ -2596,21 +2720,21 @@ function LandingHomepage({ onSelectRole }) {
           </div>
 
           {/* Hospital Center capacity directory */}
-          <div className="rl-card rl-directory-panel" style={{ flex: 1, minWidth: 340, padding: 24 }}>
-            <h3 style={{ fontFamily: "'Orbitron'", fontSize: 14, color: '#00c8ff', borderBottom: '1px solid rgba(0,200,255,0.3)', paddingBottom: 10, margin: '0 0 16px', letterSpacing: '0.1em' }}>
-              🏥 MEDICAL CENTER DIRECTORY
+          <div className="rl-card rl-directory-panel" style={{ padding: 22 }}>
+            <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13.5, color: '#00c8ff', borderBottom: '1px solid rgba(0,200,255,0.3)', paddingBottom: 10, margin: '0 0 14px', letterSpacing: '0.08em' }}>
+              🏥 MEDICAL CENTER DIRECTORY ({filteredHosps.length})
             </h3>
             {loading ? (
               <div style={{ color: 'rgba(160,200,255,0.4)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>Pinging trauma databases...</div>
-            ) : hospitals.length === 0 ? (
-              <div style={{ color: 'rgba(160,200,255,0.4)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>No trauma centers registered yet.</div>
+            ) : filteredHosps.length === 0 ? (
+              <div style={{ color: 'rgba(160,200,255,0.5)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>No verified trauma centers online.</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 300, overflowY: 'auto' }}>
-                {hospitals.map(h => (
-                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(0,200,255,0.03)', borderRadius: 6, border: '1px solid rgba(0,200,255,0.1)' }}>
+                {filteredHosps.map(h => (
+                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', background: 'rgba(0,200,255,0.03)', borderRadius: 6, border: '1px solid rgba(0,200,255,0.12)', gap: 8 }}>
                     <div>
                       <div style={{ fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', color: '#00c8ff' }}>{h.name}</div>
-                      <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.6)' }}>ICU Beds: {h.icu_beds} • Ventilators: {h.ventilators}</div>
+                      <div style={{ fontSize: 11.5, color: 'rgba(180,210,255,0.75)' }}>ICU: {h.icu_beds || 0} • Ventilators: {h.ventilators || 0} {h.city ? `• ${h.city}` : ''}</div>
                     </div>
                     <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center' }}>
                       <span style={{ fontSize: 10, fontFamily: "'Share Tech Mono'", color: '#00ff88', background: 'rgba(0,255,136,0.1)', padding: '3px 8px', borderRadius: 4, border: '1px solid #00ff88' }}>
@@ -2622,6 +2746,21 @@ function LandingHomepage({ onSelectRole }) {
               </div>
             )}
           </div>
+        </div>
+
+        {/* Global Capabilities & Enterprise Architecture Strip */}
+        <div style={{ maxWidth: 1200, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 14, textAlign: 'left' }}>
+          {[
+            ['📍 ZERO-FALLBACK RADIUS DISPATCH', 'Deterministic 10 km ambulance & 20 km shortest-ETA hospital matching with instant automated re-offer on decline/cancel.'],
+            ['🧠 AI TRIAGE & GREEN CORRIDOR', 'Real-time NEWS2 deterioration scoring paired with intersection signal preemption and mid-journey hospital rerouting.'],
+            ['🌐 OFFLINE RURAL & MULTILINGUAL', 'English, Hindi & Marathi voice-to-SOS notes, offline SMS/USSD failover, and multi-country 112 / 911 / 999 helpline presets.'],
+            ['🛡️ ENTERPRISE COMPLIANCE', 'One-time 2FA Authenticator, AES-256 PII vault, SHA-256 hash-chained Audit Ledger, and full War Room governance controls.']
+          ].map(([title, desc]) => (
+            <div key={title} style={{ padding: 16, borderRadius: 10, background: 'rgba(6,16,38,0.65)', border: '1px solid rgba(0,200,255,0.14)' }}>
+              <div style={{ fontFamily: "'Orbitron'", fontSize: 11, color: '#00ff88', fontWeight: 700, marginBottom: 6 }}>{title}</div>
+              <div style={{ fontSize: 12, color: 'rgba(180,210,255,0.7)', lineHeight: 1.5 }}>{desc}</div>
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -3033,18 +3172,11 @@ function SecurityModal({ isOpen, onClose, token }) {
 /* ─── Main App ──────────────────────────────────────────────────────────── */
 export default function App() {
   const [token, setToken] = useState(() => {
-    // Purge persistent localStorage tokens to ensure new browser sessions always require explicit login
+    // Purge legacy localStorage tokens to ensure explicit sessionStorage session handling
     localStorage.removeItem('rescuelink_token');
     localStorage.removeItem('rescuelink_user');
     localStorage.removeItem('rescueLinkRole');
     localStorage.removeItem('hospital_auth');
-
-    const savedUserStr = sessionStorage.getItem('rescuelink_user');
-    if (savedUserStr && (savedUserStr.includes('MH12') || savedUserStr.includes('AMB-10') || savedUserStr.includes('mh12ab1234'))) {
-      sessionStorage.removeItem('rescuelink_token');
-      sessionStorage.removeItem('rescuelink_user');
-      sessionStorage.removeItem('rescueLinkRole');
-    }
 
     const urlParams = new URLSearchParams(window.location.search);
     const urlToken = urlParams.get('token');

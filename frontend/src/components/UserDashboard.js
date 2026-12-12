@@ -12,6 +12,7 @@ import PatientPortal from './PatientPortal';
 import GoodSamaritanPanel from './GoodSamaritanPanel';
 import DroneDispatchPanel from './DroneDispatchPanel';
 import { API_BASE_URL } from '../config/api';
+import { COUNTRY_STANDARDS, detectDefaultCountryCode, getCountryStandard, setSelectedCountryCode } from '../config/globalStandards';
 
 
 const isValidLatLng = (loc) => {
@@ -222,6 +223,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
   const [greenCorridorActive, setGreenCorridorActive] = useState(null);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const { t, i18n } = useTranslation();
+  const [regionCode, setRegionCode] = useState(() => detectDefaultCountryCode());
+  const countryStd = getCountryStandard(regionCode);
   const [sosNotes, setSosNotes] = useState('');
   const [speechLang, setSpeechLang] = useState(() => {
     const cur = i18n.language || 'en';
@@ -948,6 +951,12 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       }
     });
 
+    socket.on('warroom-direct-message', (payload) => {
+      if (!payload) return;
+      playAlertBeep();
+      showAlert(`🛡️ WAR ROOM DIRECTIVE [${payload.priority || 'OFFICIAL'}]\n${payload.subject || 'Emergency Update'}\n\n${payload.message}`);
+    });
+
     return () => {
       socket.off('rejoin-mission');
       socket.off('active-missions-update');
@@ -964,6 +973,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       socket.off('mission-completed');
       socket.off('hospital-request-response');
       socket.off('green-corridor-status');
+      socket.off('warroom-direct-message');
     };
   }, [socket, connected, userId, userLocation, currentReqId, assignedAmbulanceId, ambulances]);
 
@@ -1352,6 +1362,27 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             )}
           </div>
 
+          {/* Global Emergency Country Standard Selector */}
+          <div style={{
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8,
+            marginBottom: 10, padding: '6px 10px', borderRadius: 8,
+            background: 'rgba(0,200,255,0.04)', border: '1px solid rgba(0,200,255,0.15)'
+          }}>
+            <span style={{ fontSize: 9.5, fontFamily: "'Share Tech Mono'", color: 'rgba(160,200,255,0.75)' }}>
+              🌍 HELPLINE: <strong style={{ color: '#00ff88' }}>{countryStd.ambulanceNumber}</strong> / {countryStd.universalEmergency}
+            </span>
+            <select
+              aria-label="Emergency Country Standard"
+              value={regionCode}
+              onChange={(e) => { setRegionCode(e.target.value); setSelectedCountryCode(e.target.value); }}
+              style={{ background: '#040d1a', border: '1px solid rgba(0,200,255,0.3)', borderRadius: 5, color: '#00c8ff', fontSize: 10, padding: '3px 6px', cursor: 'pointer' }}
+            >
+              {COUNTRY_STANDARDS.map(c => (
+                <option key={c.code} value={c.code}>{c.flag} {c.name} ({c.ambulanceNumber})</option>
+              ))}
+            </select>
+          </div>
+
           {/* === SOS PANIC BUTTON === */}
           {requestStatus === 'idle' && (
             <>
@@ -1580,7 +1611,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
                 </div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <button onClick={() => window.open('sms:112?body=EMERGENCY%20SOS%20NEED%20AMBULANCE')} style={{ padding: '8px', background: 'rgba(255,184,0,0.2)', border: 'none', borderRadius: 6, color: '#ffb800', fontWeight: 'bold', fontSize: 11, cursor: 'pointer' }}>📩 SMS SOS (112)</button>
+                <button onClick={() => window.open(`sms:${countryStd.universalEmergency}?body=EMERGENCY%20SOS%20NEED%20AMBULANCE`)} style={{ padding: '8px', background: 'rgba(255,184,0,0.2)', border: 'none', borderRadius: 6, color: '#ffb800', fontWeight: 'bold', fontSize: 11, cursor: 'pointer' }}>📩 SMS SOS ({countryStd.universalEmergency})</button>
                 <button onClick={() => window.open('tel:*99#')} style={{ padding: '8px', background: 'rgba(255,184,0,0.2)', border: 'none', borderRadius: 6, color: '#ffb800', fontWeight: 'bold', fontSize: 11, cursor: 'pointer' }}>📞 USSD *99#</button>
               </div>
             </div>
@@ -1707,11 +1738,11 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
               )}
 
               <div style={{ display: 'flex', gap: 8 }}>
-                <a href="tel:108" style={{
+                <a href={`tel:${countryStd.ambulanceNumber}`} style={{
                   flex: 1, padding: '10px', background: 'rgba(0,255,136,0.1)', border: '1px solid rgba(0,255,136,0.4)',
                   borderRadius: 6, color: '#00ff88', fontFamily: "'Orbitron'", fontSize: 10, fontWeight: 'bold',
                   textAlign: 'center', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4
-                }}>📞 CALL 108</a>
+                }}>📞 CALL {countryStd.ambulanceNumber}</a>
                 <button
                   onClick={() => setAbortConfirm(true)}
                   style={{ flex: 1, padding: '10px', background: 'rgba(255,100,50,0.1)', border: '1px solid rgba(255,107,53,0.4)', borderRadius: 6, color: '#ff6b35', fontFamily: "'Orbitron'", fontSize: 10, fontWeight: 'bold', cursor: 'pointer' }}

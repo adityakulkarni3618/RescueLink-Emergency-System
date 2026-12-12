@@ -52,6 +52,28 @@ async function findAmbulanceByPkOrUser(idOrUuid) {
 const SEED_AMBULANCE_PREFIXES = ['AMB-'];
 
 /**
+ * @route GET /api/ambulances/all
+ * @desc Get ALL ambulances including pending, rejected, and suspended (City Admin War Room only)
+ */
+router.get('/all', verifyToken(['city_admin']), async (req, res) => {
+  try {
+    const list = await Ambulance.findAll({
+      order: [['createdAt', 'DESC']],
+      raw: true
+    });
+    return res.json((list || []).map(a => {
+      const hasMfa = Boolean(a.totp_secret);
+      const safe = sanitizeEntity(a);
+      safe.mfa_configured = hasMfa;
+      return safe;
+    }));
+  } catch (err) {
+    console.error('[AMBULANCES API] Fetch all error:', err.message);
+    return res.status(500).json({ error: 'Failed to fetch all ambulances' });
+  }
+});
+
+/**
  * @route GET /api/ambulances
  * @desc Get all registered ambulances
  */
@@ -139,7 +161,8 @@ router.put('/:id/settings', verifyToken(['paramedic', 'ambulance', 'hospital_adm
   const { 
     driverName, type, contactInfo, is_active, vehicleNo, hospitalId, 
     equipmentChecklist, crewMembers, licenseNumber, licenseExpiry, 
-    isSystemStandard, oxygenCapacityLiters 
+    isSystemStandard, oxygenCapacityLiters,
+    stationName, station_name, latitude, lat, longitude, lng, verification_status
   } = req.body;
   try {
     const amb = await findAmbulanceByPkOrUser(req.params.id);
@@ -155,7 +178,8 @@ router.put('/:id/settings', verifyToken(['paramedic', 'ambulance', 'hospital_adm
     if (driverName) amb.driverName = driverName;
     if (type) amb.type = type;
     if (contactInfo) amb.contactInfo = contactInfo;
-    if (is_active !== undefined) amb.is_active = is_active;
+    if (is_active !== undefined && req.user.role === 'city_admin') amb.is_active = is_active;
+    else if (is_active !== undefined && req.user.role !== 'city_admin' && amb.verification_status === 'APPROVED') amb.is_active = is_active;
     if (vehicleNo) amb.vehicleNo = vehicleNo;
     if (hospitalId !== undefined) amb.hospital_id = hospitalId || null;
     if (equipmentChecklist !== undefined) amb.equipment_checklist = JSON.stringify(equipmentChecklist || []);
@@ -164,9 +188,27 @@ router.put('/:id/settings', verifyToken(['paramedic', 'ambulance', 'hospital_adm
     if (licenseExpiry !== undefined) amb.license_expiry = licenseExpiry || null;
     if (isSystemStandard !== undefined) amb.is_system_standard = isSystemStandard;
     if (oxygenCapacityLiters !== undefined) amb.oxygen_capacity_liters = parseInt(oxygenCapacityLiters) || 0;
+    if (stationName !== undefined || station_name !== undefined) amb.station_name = stationName ?? station_name;
+    const parsedLat = latitude !== undefined ? parseFloat(latitude) : (lat !== undefined ? parseFloat(lat) : undefined);
+    const parsedLng = longitude !== undefined ? parseFloat(longitude) : (lng !== undefined ? parseFloat(lng) : undefined);
+    if (Number.isFinite(parsedLat)) amb.latitude = parsedLat;
+    if (Number.isFinite(parsedLng)) amb.longitude = parsedLng;
+    if (verification_status !== undefined && req.user.role === 'city_admin') {
+      amb.verification_status = verification_status;
+    }
 
     await amb.save();
     console.log(`[REGISTRY] Ambulance details updated: ${amb.vehicleNo}`);
+
+    if (req.user.role === 'city_admin') {
+      await AuditLog.create({
+        user_id: req.user.id,
+        action: 'UPDATE_AMBULANCE',
+        resource: 'Ambulance',
+        resource_id: amb.id,
+        details: { updatedFields: Object.keys(req.body), vehicleNo: amb.vehicleNo }
+      }).catch(() => {});
+    }
 
     // Sync details to associated User table record if exists
     const { User } = require('../utils/db');

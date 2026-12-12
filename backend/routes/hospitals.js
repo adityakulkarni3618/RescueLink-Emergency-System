@@ -193,22 +193,28 @@ router.put('/:id', verifyToken(['hospital_admin', 'city_admin']), async (req, re
 
     const { 
       name, city, state, lat, lng, contact_number, total_beds, icu_beds, ventilators, is_active,
-      license_number, departments, bay_capacity, trauma_tier, accreditation_id
+      license_number, departments, bay_capacity, trauma_tier, accreditation_id,
+      address, email, verification_status
     } = req.body;
 
     if (name) hospital.name = name;
-    if (city) hospital.city = city;
-    if (state) hospital.state = state;
-    if (lat !== undefined) hospital.lat = lat;
-    if (lng !== undefined) hospital.lng = lng;
-    if (contact_number) hospital.contact_number = contact_number;
-    if (total_beds !== undefined) hospital.total_beds = total_beds;
-    if (icu_beds !== undefined) hospital.icu_beds = icu_beds;
-    if (ventilators !== undefined) hospital.ventilators = ventilators;
+    if (city !== undefined) hospital.city = city;
+    if (state !== undefined) hospital.state = state;
+    if (address !== undefined) hospital.address = address;
+    if (email !== undefined && req.user.role === 'city_admin') hospital.email = email;
+    if (lat !== undefined && Number.isFinite(parseFloat(lat))) hospital.lat = parseFloat(lat);
+    if (lng !== undefined && Number.isFinite(parseFloat(lng))) hospital.lng = parseFloat(lng);
+    if (contact_number !== undefined) hospital.contact_number = contact_number;
+    if (total_beds !== undefined) hospital.total_beds = parseInt(total_beds, 10) || 0;
+    if (icu_beds !== undefined) hospital.icu_beds = parseInt(icu_beds, 10) || 0;
+    if (ventilators !== undefined) hospital.ventilators = parseInt(ventilators, 10) || 0;
     if (is_active !== undefined && req.user.role === 'city_admin') {
       hospital.is_active = is_active;
       const { User } = require('../utils/db');
       await User.update({ is_active }, { where: { hospital_id: hospital.id } });
+    }
+    if (verification_status !== undefined && req.user.role === 'city_admin') {
+      hospital.verification_status = verification_status;
     }
 
     if (license_number !== undefined) hospital.license_number = license_number;
