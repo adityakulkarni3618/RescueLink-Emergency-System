@@ -1442,6 +1442,13 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
     });
 
     socket.on('patient-onboard', () => setPatientLoaded(true));
+    const onWarRoomMessage = (payload) => {
+      if (!payload) return;
+      playAlertBeep();
+      showAlert(`🛡️ WAR ROOM DIRECTIVE [${payload.priority || 'OFFICIAL'}]\n${payload.subject || 'Command Message'}\n\n${payload.message}`);
+    };
+    socket.on('warroom-direct-message', onWarRoomMessage);
+
     socket.on('mission-coordination-update', (data) => {
       if (data.assignedHospital) setAssignedHospital(data.assignedHospital);
       if (data.waitingList) setWaitingList(data.waitingList);
@@ -1492,7 +1499,8 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
       socket.off('route-update');
       socket.off('mission-completed');
       socket.off('patient-onboard');
-    socket.off('mission-coordination-update');
+      socket.off('mission-coordination-update');
+      socket.off('warroom-direct-message', onWarRoomMessage);
       socket.off('hospital-facility-recommendations');
       socket.off('hospital:recommendations-updated');
       socket.off('dispatch-offer-closed');

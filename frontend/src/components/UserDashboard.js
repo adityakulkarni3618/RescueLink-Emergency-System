@@ -948,6 +948,12 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       }
     });
 
+    socket.on('warroom-direct-message', (payload) => {
+      if (!payload) return;
+      playAlertBeep();
+      showAlert(`🛡️ WAR ROOM DIRECTIVE [${payload.priority || 'OFFICIAL'}]\n${payload.subject || 'Emergency Update'}\n\n${payload.message}`);
+    });
+
     return () => {
       socket.off('rejoin-mission');
       socket.off('active-missions-update');
@@ -964,6 +970,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       socket.off('mission-completed');
       socket.off('hospital-request-response');
       socket.off('green-corridor-status');
+      socket.off('warroom-direct-message');
     };
   }, [socket, connected, userId, userLocation, currentReqId, assignedAmbulanceId, ambulances]);
 

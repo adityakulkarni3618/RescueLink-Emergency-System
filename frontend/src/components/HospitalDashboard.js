@@ -2555,6 +2555,13 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
       }
     });
 
+    socket.on('warroom-direct-message', (payload) => {
+      if (!payload) return;
+      playAlertBeep();
+      showAlert(`🛡️ WAR ROOM DIRECTIVE [${payload.priority || 'OFFICIAL'}]\n${payload.subject || 'Command Notice'}\n\n${payload.message}`);
+    });
+    });
+
     socket.on('active-missions-update', (missions) => {
       console.log(`[RECOVERY] Received ${missions.length} active missions`);
       if (missions.length > 0) {
@@ -2793,6 +2800,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
       socket.off('bulk-vitals-update');
       socket.off('chat-history');
       socket.off('roles-update');
+      socket.off('warroom-direct-message');
       socket.off('ai-prediction-alert');
       socket.off('hospital-request-response');
       socket.off('patient-onboard');
