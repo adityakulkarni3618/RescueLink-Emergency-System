@@ -574,40 +574,20 @@ function MapUpdater({ center }) {
 
 
 export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitchRole, onShowSecurity }) {
-  // ── Auth State ──
+  // ── Auth State (Inherited cleanly from Gateway login; never double-prompt 2FA) ──
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     const token = sessionStorage.getItem('rescuelink_token');
     const userStr = sessionStorage.getItem('rescuelink_user');
-    if (userStr && (userStr.includes('MH12') || userStr.includes('AMB-10') || userStr.includes('mh12ab1234'))) {
-      sessionStorage.removeItem('rescuelink_token');
-      sessionStorage.removeItem('rescuelink_user');
-      sessionStorage.removeItem('rescueLinkRole');
-      localStorage.clear();
-      return false;
-    }
     return !!(token && userStr);
   });
   const [authUnit, setAuthUnit] = useState(() => {
     const token = sessionStorage.getItem('rescuelink_token');
     const userStr = sessionStorage.getItem('rescuelink_user');
-    if (userStr && (userStr.includes('MH12') || userStr.includes('AMB-10') || userStr.includes('mh12ab1234'))) {
-      sessionStorage.removeItem('rescuelink_token');
-      sessionStorage.removeItem('rescuelink_user');
-      sessionStorage.removeItem('rescueLinkRole');
-      localStorage.clear();
-      return { unitId: '', driverName: '', vehicleNo: '', type: 'ALS' };
-    }
     if (token && userStr) {
       try {
         const user = JSON.parse(userStr);
-        if (user.vehicleNo === 'MH12AB1234' || user.vehicleNo?.startsWith('MH12') || user.email?.includes('mh12ab1234')) {
-          sessionStorage.removeItem('rescuelink_token');
-          sessionStorage.removeItem('rescuelink_user');
-          sessionStorage.removeItem('rescueLinkRole');
-          localStorage.clear();
-          return { unitId: '', driverName: '', vehicleNo: '', type: 'ALS' };
-        }
         return {
+          id: user.id,
           unitId: user.unitId || user.vehicleNo || user.id || '',
           driverName: user.driverName || user.name || '',
           vehicleNo: user.vehicleNo || user.unitId || '',
@@ -632,6 +612,29 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
       type: 'ALS'
     };
   });
+
+  // Synchronize with Gateway auth session so paramedics who just passed 2FA never hit a duplicate login screen
+  useEffect(() => {
+    const token = sessionStorage.getItem('rescuelink_token');
+    const userStr = sessionStorage.getItem('rescuelink_user');
+    if (token && userStr) {
+      try {
+        const u = JSON.parse(userStr);
+        if (!isAuthenticated || !authUnit?.unitId) {
+          setAuthUnit({
+            id: u.id,
+            unitId: u.unitId || u.vehicleNo || u.id || '',
+            driverName: u.driverName || u.name || '',
+            vehicleNo: u.vehicleNo || u.unitId || '',
+            type: u.type || 'ALS',
+            contactInfo: u.contactInfo || u.mobile || '',
+            ...u
+          });
+          setIsAuthenticated(true);
+        }
+      } catch (e) {}
+    }
+  }, [isAuthenticated, authUnit?.unitId]);
   const [loginId, setLoginId] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [loginError, setLoginError] = useState('');

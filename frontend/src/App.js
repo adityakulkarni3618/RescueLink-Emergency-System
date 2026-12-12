@@ -3033,18 +3033,11 @@ function SecurityModal({ isOpen, onClose, token }) {
 /* ─── Main App ──────────────────────────────────────────────────────────── */
 export default function App() {
   const [token, setToken] = useState(() => {
-    // Purge persistent localStorage tokens to ensure new browser sessions always require explicit login
+    // Purge legacy localStorage tokens to ensure explicit sessionStorage session handling
     localStorage.removeItem('rescuelink_token');
     localStorage.removeItem('rescuelink_user');
     localStorage.removeItem('rescueLinkRole');
     localStorage.removeItem('hospital_auth');
-
-    const savedUserStr = sessionStorage.getItem('rescuelink_user');
-    if (savedUserStr && (savedUserStr.includes('MH12') || savedUserStr.includes('AMB-10') || savedUserStr.includes('mh12ab1234'))) {
-      sessionStorage.removeItem('rescuelink_token');
-      sessionStorage.removeItem('rescuelink_user');
-      sessionStorage.removeItem('rescueLinkRole');
-    }
 
     const urlParams = new URLSearchParams(window.location.search);
     const urlToken = urlParams.get('token');
