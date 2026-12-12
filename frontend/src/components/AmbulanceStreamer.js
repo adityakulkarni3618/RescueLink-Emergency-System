@@ -642,7 +642,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [activeMissionId, setActiveMissionId] = useState(() => localStorage.getItem('activeMissionId') || null);
   const [activeTab, setActiveTab] = useState('mission'); // mission, vitals, comms, settings
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 900 : true));
   const [isPendingApproval, setIsPendingApproval] = useState(false);
   const [manualRecoveryId, setManualRecoveryId] = useState('');
   const [vitals, setVitals] = useState({ heartRate: 75, spo2: 98, systolic: 120, diastolic: 80, temperature: 37.0, respRate: 16, bloodGlucose: 100 });
@@ -2908,6 +2908,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
         @media (max-width: 1024px) {
           .ambulance-stream-grid {
             grid-template-columns: 1fr !important;
+            overflow-y: auto !important;
           }
         }
 

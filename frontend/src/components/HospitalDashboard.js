@@ -1893,7 +1893,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
   const [hospitalGps, setHospitalGps] = useState(null);
   const [incidentLocation, setIncidentLocation] = useState(null); // Where the SOS was triggered
   const [activeTab, setActiveTab] = useState('triage'); // triage, er_queue, blood_bank, insurance, mass_casualty
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 900 : true));
   const [fhirPreviewData, setFhirPreviewData] = useState(null);
   useEffect(() => {
     if (authHospital && authHospital.lat && authHospital.lng && !isNaN(parseFloat(authHospital.lat)) && !isNaN(parseFloat(authHospital.lng))) {
@@ -2559,7 +2559,6 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
       if (!payload) return;
       playAlertBeep();
       showAlert(`🛡️ WAR ROOM DIRECTIVE [${payload.priority || 'OFFICIAL'}]\n${payload.subject || 'Command Notice'}\n\n${payload.message}`);
-    });
     });
 
     socket.on('active-missions-update', (missions) => {
@@ -3370,9 +3369,17 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
         }
 
         /* Responsive styles */
-        @media (max-width: 1024px) {
+        @media (max-width: 1120px) {
           .hospital-triage-grid {
             grid-template-columns: 1fr 1fr !important;
+            overflow-y: auto !important;
+          }
+        }
+
+        @media (max-width: 900px) {
+          .hospital-triage-grid {
+            grid-template-columns: 1fr !important;
+            overflow-y: auto !important;
           }
         }
 
