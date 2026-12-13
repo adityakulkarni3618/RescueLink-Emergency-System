@@ -1315,9 +1315,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         }
         .ud-desktop-status { display: flex; }
         .ud-mobile-dropdown {
-          position: absolute; top: 58px; right: 16px; width: 270px; z-index: 9999;
-          background: rgba(5,15,40,0.98); border: 1px solid rgba(0,200,255,0.35);
-          border-radius: 10px; box-shadow: 0 12px 36px rgba(0,0,0,0.65);
+          position: fixed; top: 56px; right: 16px; width: 270px; z-index: 99999;
+          background: rgba(5,15,40,0.98); border: 1px solid rgba(0,200,255,0.45);
+          border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,0.75);
           padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
           backdrop-filter: blur(12px);
         }
@@ -1352,7 +1352,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         }
       `}</style>
 
-      <div className="header-container" style={{ position: 'relative', background: 'rgba(5,15,40,0.97)', padding: '10px 20px', borderBottom: '1px solid rgba(0,200,255,0.2)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, zIndex: 200, flexWrap: 'wrap' }}>
+      <div className="header-container" style={{ position: 'relative', background: 'rgba(5,15,40,0.97)', padding: '10px 20px', borderBottom: '1px solid rgba(0,200,255,0.2)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, zIndex: 3500, flexWrap: 'wrap' }}>
 
 
 
