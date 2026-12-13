@@ -2476,8 +2476,12 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('register-hospital', async (data) => {
-    let { id, token } = data;
+  socket.on('register-hospital', async (data = {}) => {
+    let id = data.id || data.hospitalId;
+    const { token } = data;
+    if (!id) {
+      return socket.emit('error-alert', { message: 'INVALID_PAYLOAD: Missing hospital id.' });
+    }
     const legacyMap = {
       'HOSP-001': 'd3b07384-d113-4956-a5d2-000000000001',
       'HOSP-002': 'd3b07384-d113-4956-a5d2-000000000002',
