@@ -487,16 +487,71 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
 
   /* ── Main dashboard ─────────────────────────────────────────────── */
   return (
-    <div className="warroom-shell" style={{ minHeight: '100vh', background: '#020611', fontFamily: "'Rajdhani', sans-serif", color: '#e0eaff', display: 'flex', flexDirection: 'column', overflowX: 'hidden' }}>
+    <div className="warroom-shell" style={{ minHeight: '100vh', background: '#020611', fontFamily: "'Rajdhani', sans-serif", color: '#e0eaff', display: 'flex', flexDirection: 'column', overflowX: 'hidden', overflowY: 'auto' }}>
       <style>{`
+        .mobile-nav-trigger {
+          display: none !important;
+        }
+        .desktop-nav-group {
+          display: flex;
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+        .desktop-nav-group > button {
+          padding: 6px 10px !important;
+          font-size: 10px !important;
+          line-height: 1.2 !important;
+          white-space: nowrap !important;
+        }
         @media (min-width: 1025px) {
-          .warroom-shell { height: 100vh; overflow: hidden; }
+          .warroom-shell { min-height: 100vh; height: auto; overflow-y: auto; }
+          .warroom-grid > div { overflow: visible !important; min-height: 0; }
         }
         @media (max-width: 1024px) {
           .warroom-shell { height: auto !important; overflow-y: auto !important; }
           .warroom-grid {
             grid-template-columns: 1fr !important;
             overflow: visible !important;
+          }
+        }
+        @media (max-width: 768px) {
+          .desktop-nav-group { display: none !important; }
+          .mobile-nav-trigger {
+            display: inline-flex !important;
+            align-items: center;
+            gap: 6px;
+            background: rgba(0, 200, 255, 0.12);
+            border: 1px solid rgba(0, 200, 255, 0.4);
+            color: #00c8ff;
+            border-radius: 6px;
+            padding: 8px 14px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 11px;
+            font-weight: bold;
+            cursor: pointer;
+          }
+          .mobile-nav-dropdown {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            margin-top: 6px;
+            z-index: 2000;
+            min-width: 240px;
+            background: rgba(5, 15, 40, 0.98);
+            border: 1px solid rgba(0, 200, 255, 0.35);
+            border-radius: 8px;
+            padding: 6px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+          }
+          .mobile-nav-dropdown > button {
+            width: 100%;
+            text-align: left;
+            padding: 8px 10px;
+            border-radius: 6px;
+            font-size: 11px;
           }
         }
       `}</style>
@@ -542,7 +597,7 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
       </div>
 
       {/* ── Main Grid ── */}
-      <div className="warroom-grid" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 14, padding: 14, flex: 1, overflow: 'hidden', minHeight: 0 }}>
+      <div className="warroom-grid" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 14, padding: 14, flex: 1, overflow: 'visible', minHeight: 0, alignItems: 'start' }}>
 
         {/* Left column: Tabs + Content */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
@@ -616,7 +671,7 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
           {activeTab === 'map' && (
             <>
               {/* Map */}
-              <div style={{ flex: 1, background: 'rgba(5,15,40,0.8)', borderRadius: 10, border: '1px solid rgba(0,200,255,0.15)', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+              <div style={{ flex: 1, background: 'rgba(5,15,40,0.8)', borderRadius: 10, border: '1px solid rgba(0,200,255,0.15)', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 410 }}>
                 <div style={{ padding: '9px 14px', borderBottom: '1px solid rgba(0,200,255,0.12)', fontFamily: "'Orbitron'", fontSize: 11, color: '#00c8ff', flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>🌍 LIVE FLEET HEATMAP — Active Units & Incident Zones</span>
                   <button onClick={() => setHazards(prev => prev.length ? [] : [
@@ -626,7 +681,7 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
                     🔥 TOGGLE HOTSPOT HEATMAP
                   </button>
                 </div>
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div style={{ flex: 1, minHeight: 360, height: 360 }}>
               <LiveRouteMap
                 ambulancePosition={mapCenter}
                 extraAmbulances={ambulances}
@@ -795,7 +850,7 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
         </div>
 
         {/* Right column: Charts + Fleet */}
-        <div style={{ background: 'rgba(5,15,40,0.8)', borderRadius: 10, border: '1px solid rgba(0,200,255,0.15)', padding: 16, display: 'flex', flexDirection: 'column', gap: 18, overflowY: 'auto', minHeight: 0 }}>
+        <div className="warroom-right-col" style={{ background: 'rgba(5,15,40,0.8)', borderRadius: 10, border: '1px solid rgba(0,200,255,0.15)', padding: 16, display: 'flex', flexDirection: 'column', gap: 18, overflowY: 'visible', minHeight: 0 }}>
 
           {/* Selected Incident Telemetry Replica */}
           {selectedIncidentDetails && (

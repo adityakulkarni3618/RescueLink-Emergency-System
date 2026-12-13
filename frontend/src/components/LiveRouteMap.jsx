@@ -76,9 +76,10 @@ export default function LiveRouteMap({
       fadeAnimation: false
     });
 
+    const isLight = theme === 'light' || document.body?.getAttribute('data-theme')?.startsWith('light');
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      className: theme === 'light' ? '' : 'dark-map-tiles'
+      className: isLight ? 'light-map-tiles' : 'dark-map-tiles'
     }).addTo(map);
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -295,6 +296,11 @@ export default function LiveRouteMap({
       <style>{`
         .dark-map-tiles {
           filter: brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) !important;
+        }
+        body[data-theme^='light'] .dark-map-tiles,
+        [data-theme^='light'] .dark-map-tiles,
+        .light-map-tiles {
+          filter: none !important;
         }
       `}</style>
       <div 

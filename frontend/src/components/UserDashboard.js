@@ -159,7 +159,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
     } catch {
       return;
     }
-    fetch(`${SERVER_URL}/api/auth/me`, {
+    fetch(`${API_BASE_URL}/api/auth/me`, {
       headers: { Authorization: `Bearer ${token}` }
     })
       .then(res => (res.ok ? res.json() : null))
