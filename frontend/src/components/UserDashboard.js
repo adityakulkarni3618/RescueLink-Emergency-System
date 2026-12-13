@@ -954,6 +954,24 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       }
     });
 
+    socket.on('mission-coordination-update', (data) => {
+      if (data?.assignedHospital) {
+        setAssignedHospitalInfo(data.assignedHospital);
+        if (data.assignedHospital.id) setAssignedHospitalId(data.assignedHospital.id);
+      }
+    });
+
+    socket.on('hospital:switch-confirmed', (data) => {
+      if (data?.hospital) {
+        setAssignedHospitalInfo(data.hospital);
+        if (data.hospital.id) setAssignedHospitalId(data.hospital.id);
+        showAlert(`🔀 Ambulance rerouted mid-journey to ${data.hospital.name}.`);
+      }
+      if (Array.isArray(data?.routePath)) {
+        setRoutePath(data.routePath);
+      }
+    });
+
     socket.on('warroom-direct-message', (payload) => {
       if (!payload) return;
       playAlertBeep();
@@ -970,6 +988,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       socket.off('ambulance-unassigned');
       socket.off('dispatch-status-update');
       socket.off('hospital:recommendations-updated');
+      socket.off('mission-coordination-update');
+      socket.off('hospital:switch-confirmed');
       socket.off('location-update');
       socket.off('ambulance-arrived');
       socket.off('request-acknowledged');

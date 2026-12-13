@@ -2677,9 +2677,29 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
     });
 
     socket.on('reroute-hospital', (data) => {
-      const isAlreadyMe = data.newHospitalId === authHospital?.hospitalId || data.newHospitalId === activeHospitalId;
-      if (data.newHospitalId && !isAlreadyMe) {
-        setRerouteshowAlert(`INBOUND REDIRECTION: Patient from ${data.oldHospitalName || 'another unit'} is being rerouted here.`);
+      if (!data) return;
+      const myIds = [authHospital?.hospitalId, authHospital?.id, activeHospitalId].filter(Boolean).map(String);
+      const isForMe = !data.newHospitalId || myIds.includes(String(data.newHospitalId));
+      if (isForMe) {
+        setRerouteAlert(`INBOUND REDIRECTION: Patient rerouted from ${data.oldHospitalName || 'another facility'} — cumulative vitals & notes attached.`);
+        if (data.cumulativeHandover) {
+          if (data.cumulativeHandover.patientDetails) setPatient(data.cumulativeHandover.patientDetails);
+          if (data.cumulativeHandover.latestVitals) setLatestVitals(data.cumulativeHandover.latestVitals);
+          if (Array.isArray(data.cumulativeHandover.clinicalNotes) && data.cumulativeHandover.clinicalNotes.length > 0) {
+            setIncidentNotes(data.cumulativeHandover.clinicalNotes);
+          }
+          if (Array.isArray(data.cumulativeHandover.vitalsHistory)) {
+            const pts = data.cumulativeHandover.vitalsHistory.map((v, i) => ({
+              time: i,
+              hr: v.heartRate || 80,
+              spo2: v.spo2 || 98,
+              sys: v.systolic || 120,
+              dia: v.diastolic || 80
+            }));
+            if (pts.length > 0) setChartData(pts);
+          }
+        }
+        if (data.routePath) setRoutePath(data.routePath);
       }
     });
 

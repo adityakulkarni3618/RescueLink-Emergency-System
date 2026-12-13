@@ -1461,8 +1461,23 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
     socket.on('warroom-direct-message', onWarRoomMessage);
 
     socket.on('mission-coordination-update', (data) => {
-      if (data.assignedHospital) setAssignedHospital(data.assignedHospital);
+      if (data.assignedHospital) {
+        setAssignedHospital(data.assignedHospital);
+        setSelectedHospital(data.assignedHospital);
+      }
       if (data.waitingList) setWaitingList(data.waitingList);
+    });
+
+    socket.on('hospital:switch-confirmed', (data) => {
+      if (!data) return;
+      if (data.hospital) {
+        setAssignedHospital(data.hospital);
+        setSelectedHospital(data.hospital);
+      }
+      if (Array.isArray(data.routePath)) {
+        setRoutePath(data.routePath.map(pos => [pos.lat, pos.lng]));
+      }
+      showAlert(`✅ Hospital destination updated to ${data.hospital?.name || 'new facility'} with cumulative handover!`);
     });
 
     // --- SMART AUTO-SYNC LOGIC ---
@@ -1511,6 +1526,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
       socket.off('mission-completed');
       socket.off('patient-onboard');
       socket.off('mission-coordination-update');
+      socket.off('hospital:switch-confirmed');
       socket.off('warroom-direct-message', onWarRoomMessage);
       socket.off('hospital-facility-recommendations');
       socket.off('hospital:recommendations-updated');
@@ -1934,17 +1950,17 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
     // which could be 50km away from the patient in a large city.
     const incidentAnchor = assignedUser?.userLocation || location;
     
-     // Convert real network hospitals to list and filter by a reasonable 200km radius
+    // Convert real network hospitals to list and filter strictly within 20 km radius of patient
      const realHospitals = Object.entries(networkHospitals).map(([id, h]) => ({ id, ...h }));
      let hList = realHospitals.filter(h => {
        const hPos = h.location || h.pos;
        if (!hPos || !incidentAnchor) return false;
        const dist = calcDist(incidentAnchor, hPos);
-       return dist <= 200; // 200 km radius
+       return dist <= 20;
      });
- 
+
      if (hList.length === 0) {
-       console.warn("[NETWORK] No live connected hospitals found within 200km.");
+       console.warn("[NETWORK] No live connected hospitals found within 20km.");
      }
     const riskLevel = pDetails?.riskLevel || 'CRITICAL';
 
@@ -4091,11 +4107,11 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                 <div style={{ background: 'rgba(0,200,255,0.05)', padding: 15, borderRadius: 8, marginBottom: 20, border: '1px solid rgba(0,200,255,0.2)' }}>
                   <div style={{ fontSize: 10, color: '#00c8ff', fontFamily: "'Orbitron'", marginBottom: 10 }}>CAPABILITY VERIFICATION</div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    <div style={{ fontSize: 11, color: rerouteTarget?.simulatedResources?.ventilatorReady ? '#00ff88' : '#ff4444' }}>
-                      {rerouteTarget?.simulatedResources?.ventilatorReady ? '✓' : '✗'} VENTILATORS
+                    <div style={{ fontSize: 11, color: (rerouteTarget?.icuBeds > 0 || rerouteTarget?.simulatedResources?.ventilatorReady) ? '#00ff88' : '#ffb800' }}>
+                      ICU BEDS: {rerouteTarget?.icuBeds ?? (rerouteTarget?.simulatedResources?.otPrepared ? 'READY' : '--')}
                     </div>
-                    <div style={{ fontSize: 11, color: rerouteTarget?.simulatedResources?.otPrepared ? '#00ff88' : '#ff4444' }}>
-                      {rerouteTarget?.simulatedResources?.otPrepared ? '✓' : '✗'} OT PREPARED
+                    <div style={{ fontSize: 11, color: (rerouteTarget?.ventilators > 0 || rerouteTarget?.simulatedResources?.ventilatorReady) ? '#00ff88' : '#ffb800' }}>
+                      VENTILATORS: {rerouteTarget?.ventilators ?? (rerouteTarget?.simulatedResources?.ventilatorReady ? 'READY' : '--')}
                     </div>
                   </div>
                 </div>
@@ -4105,10 +4121,14 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                   <button 
                     onClick={() => {
                       if (socket && assignedUser) {
-                        socket.emit('paramedic-request-reroute', { reqId: assignedUser.id, hospitalId: rerouteTarget.id });
+                        socket.emit('reroute-hospital', {
+                          reqId: assignedUser.id,
+                          newHospitalId: rerouteTarget.id || rerouteTarget.hospitalId,
+                          oldHospitalName: assignedHospital?.name || selectedHospital?.name || 'Previous Hospital'
+                        });
                         setSelectedHospital(rerouteTarget);
                         setRerouteTarget(null);
-                        showAlert('🔄 Reroute request sent to central coordination.');
+                        showAlert(`🔄 Rerouting patient & cumulative vitals to ${rerouteTarget?.name}...`);
                       }
                     }}
                     style={{ padding: '8px 16px', background: '#ff4444', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer', fontFamily: "'Orbitron'", fontSize: 11, fontWeight: 'bold' }}
