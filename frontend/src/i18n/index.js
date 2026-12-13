@@ -29,11 +29,19 @@ i18n
   });
 
 export function setAppLanguage(langCode) {
-  if (!['en', 'hi', 'mr'].includes(langCode)) return;
-  i18n.changeLanguage(langCode);
+  const normalized = String(langCode || 'en').split('-')[0];
+  if (!['en', 'hi', 'mr'].includes(normalized)) return;
+  i18n.changeLanguage(normalized);
   if (typeof window !== 'undefined') {
-    localStorage.setItem('rescuelink_lang', langCode);
+    localStorage.setItem('rescuelink_lang', normalized);
   }
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = normalized;
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = initialLang;
 }
 
 export default i18n;

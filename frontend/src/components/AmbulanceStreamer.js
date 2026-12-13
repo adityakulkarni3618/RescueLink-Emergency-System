@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
+import LanguageSwitcher from './LanguageSwitcher';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import VideoCall from './VideoCall';
 import { showAlert } from '../utils/alert';
@@ -574,6 +576,7 @@ function MapUpdater({ center }) {
 
 
 export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitchRole, onShowSecurity }) {
+  const { t } = useTranslation();
   // ── Auth State (Inherited cleanly from Gateway login; never double-prompt 2FA) ──
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     const token = sessionStorage.getItem('rescuelink_token');
@@ -3145,14 +3148,15 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
               </button>
             )}
 
+            <LanguageSwitcher compact />
             <button onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10, borderColor: '#00ff88', color: '#00ff88' }}>
-              ROLE 🔄
+              {t('nav.role')} 🔄
             </button>
             <button onClick={onShowSecurity} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10, borderColor: '#00ff88', color: '#00ff88' }}>
-              SECURITY 🛡️
+              {t('nav.security')} 🛡️
             </button>
             <button onClick={onLogout} className="rl-btn-primary" style={{ height: 32, padding: '0 12px', fontSize: 10, background: 'linear-gradient(135deg, #ff4444 0%, #cc0000 100%)', border: 'none', color: '#fff' }}>
-              LOGOUT ⏻
+              {t('nav.logout')} ⏻
             </button>
           </div>
         </div>

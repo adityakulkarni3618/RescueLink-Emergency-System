@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
+import LanguageSwitcher from './LanguageSwitcher';
 import { jsPDF } from 'jspdf';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -1798,6 +1800,7 @@ function HandoverModal({ patient, vitals, notes, onClose, previousReports, onSav
 }
 
 export default function HospitalDashboard({ socket, connected, onLogout, onSwitchRole, onShowSecurity }) {
+  const { t } = useTranslation();
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     const token = sessionStorage.getItem('rescuelink_token');
     const userStr = sessionStorage.getItem('rescuelink_user');
@@ -3971,14 +3974,15 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
                   </>
                 )}
                 
+                <LanguageSwitcher compact />
                 <button onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10 }}>
-                  ROLE 🔄
+                  {t('nav.role')} 🔄
                 </button>
                 <button onClick={onShowSecurity} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10 }}>
-                  SECURITY 🛡️
+                  {t('nav.security')} 🛡️
                 </button>
                 <button onClick={onLogout} className="rl-btn-primary" style={{ height: 32, padding: '0 12px', fontSize: 10, background: 'linear-gradient(135deg, #ff4444 0%, #cc0000 100%)', border: 'none', color: '#fff' }}>
-                  LOGOUT ⏻
+                  {t('nav.logout')} ⏻
                 </button>
               </div>
             </div>

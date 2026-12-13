@@ -126,5 +126,84 @@
         "detail": "Do not touch patient when AED is analyzing or delivering shock."
       }
     }
+  },
+  "landing": {
+    "brandTitle": "RESCUELINK GLOBAL",
+    "brandSubtitle": "GOLDEN-HOUR EMERGENCY INFRASTRUCTURE",
+    "heroTitle": "RESCUELINK EMERGENCY CARE SYSTEM",
+    "heroSubtitle": "Real-time emergency coordination linking Patients, Verified Ambulances (≤10 km), Trauma Hospitals (≤20 km), and City War Rooms with AI triage, smart traffic green-corridors, and HL7 FHIR R4 interoperability.",
+    "telemetryFleet": "VERIFIED FLEET",
+    "telemetryHospitals": "TRAUMA CENTERS",
+    "telemetryIcu": "ICU CAPACITY",
+    "telemetryStandards": "STANDARDS",
+    "telemetryCompliance": "COMPLIANCE",
+    "directoryTitle": "LIVE VERIFIED EMERGENCY NETWORK",
+    "directoryFilter": "Filter verified hospitals or ambulances by name, city, or plate...",
+    "fleetDirectory": "PARAMEDIC FLEET DIRECTORY",
+    "hospitalDirectory": "MEDICAL CENTER DIRECTORY",
+    "gateways": {
+      "user": {
+        "badge": "INSTANT / PATIENT",
+        "title": "EMERGENCY SOS",
+        "desc": "1-Tap GPS dispatch, Multilingual Voice SOS, CPR Guide & Patient Account."
+      },
+      "ambulance": {
+        "badge": "VEHICLE LOGIN",
+        "title": "PARAMEDIC HUB",
+        "desc": "10 km Uber-style dispatch, BLE vitals telemetry & smart ER routing."
+      },
+      "hospital": {
+        "badge": "REG NO. LOGIN",
+        "title": "HOSPITAL COMMAND",
+        "desc": "ER bed tracking, team lock, blood bank & FHIR clinical handovers."
+      },
+      "admin": {
+        "badge": "GOVT / OPS",
+        "title": "WAR ROOM COMMAND",
+        "desc": "Unit credential verification, authority edits, live dispatch & audit."
+      },
+      "family": {
+        "badge": "LIVE GUARDIAN",
+        "title": "FAMILY TRACKER",
+        "desc": "Real-time ambulance route & live trauma vitals visibility link."
+      }
+    }
+  },
+  "portals": {
+    "mainPortal": "← MAIN PORTAL",
+    "ambulanceTitle": "PARAMEDIC DISPATCH COMMAND",
+    "ambulanceSubtitle": "Real-time 10 km Uber-style dispatch queue, Bluetooth/BLE patient vitals telemetry, automated NEWS2 triage alerts, smart green-corridor signal preemption, and hospital rerouting.",
+    "driverSignIn": "DRIVER SIGN IN →",
+    "registerNewUnit": "REGISTER NEW UNIT",
+    "hospitalTitle": "HOSPITAL EMERGENCY COMMAND",
+    "commandSignIn": "COMMAND SIGN IN →",
+    "registerClinic": "REGISTER CLINIC"
+  },
+  "auth": {
+    "login": "LOGIN",
+    "registerNew": "REGISTER NEW",
+    "accessSystem": "ACCESS SYSTEM →",
+    "authenticating": "AUTHENTICATING...",
+    "forgotPassword": "Forgot Password?",
+    "backToLogin": "← Back to Login"
+  },
+  "nav": {
+    "userBrand": "RESCUELINK USER",
+    "role": "ROLE",
+    "security": "SECURITY",
+    "logout": "LOGOUT",
+    "searchPlaceholder": "Search your city/area...",
+    "searchBtn": "SEARCH",
+    "pinLiveGps": "PIN LIVE GPS",
+    "autoGps": "AUTO GPS",
+    "set": "SET",
+    "aiCopilot": "AI COPILOT",
+    "analyzeSymptoms": "Analyze symptoms",
+    "lifeSavingMode": "Life-saving mode",
+    "bloodNet": "BLOOD NET",
+    "findBloodBanks": "Find blood banks",
+    "scanning10km": "SCANNING WITHIN 10 KM...",
+    "warRoomTitle": "GOVERNMENT WAR ROOM — CITY ADMINISTRATION",
+    "warRoomSubtitle": "RESCUELINK ENTERPRISE v2.0 — FLEET COMMAND & AUTHORITY"
   }
 }
