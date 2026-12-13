@@ -920,6 +920,21 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
   const [rerouteTarget, setRerouteTarget] = useState(null);
   const [shareHistory, setShareHistory] = useState(true);
   const [pendingResumeMission, setPendingResumeMission] = useState(null);
+  const [connectionBanner, setConnectionBanner] = useState(null);
+  const [clinicalGuidance, setClinicalGuidance] = useState([]);
+  const [bloodBanks, setBloodBanks] = useState([]);
+  const [intakeSubmitted, setIntakeSubmitted] = useState(false);
+  const [onSceneTriage, setOnSceneTriage] = useState({
+    emergencyType: 'Trauma / Accident',
+    avpu: 'A',
+    airwayStatus: 'Patent / Clear',
+    bloodGroup: '',
+    allergies: '',
+    emergencyContactPhone: '',
+    insuranceProvider: '',
+    criticalNeeds: ['ICU'],
+    notes: ''
+  });
 
   // Sync to local storage to prevent data loss on refresh
   useEffect(() => {
@@ -1344,6 +1359,32 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
         setHospitalRecommendations(list);
       }
     });
+    socket.on('connection-confirmed', (data) => {
+      if (!data) return;
+      if (data.stage === 'AMBULANCE_CONNECTED') {
+        setConnectionBanner(`✅ CONNECTED WITH PATIENT (${data.patientName || 'Emergency Case'}) — 2-Way Voice/Video & Live Tracking Active`);
+      } else if (data.stage === 'HOSPITAL_CONNECTED' && data.hospital) {
+        setConnectionBanner(`🏥 HOSPITAL CONNECTED: ${data.hospital.name} — Continuous patient data stream active`);
+      }
+      if (Array.isArray(data.clinicalGuidance)) setClinicalGuidance(data.clinicalGuidance);
+      playAlertBeep();
+    });
+    socket.on('clinical-guidance-update', (data) => {
+      if (!data) return;
+      if (Array.isArray(data.guidance)) setClinicalGuidance(data.guidance);
+      if (Array.isArray(data.bloodBanks)) setBloodBanks(data.bloodBanks);
+    });
+    socket.on('onscene-intake:confirmed', (data) => {
+      if (!data) return;
+      setIntakeSubmitted(true);
+      if (Array.isArray(data.clinicalGuidance)) setClinicalGuidance(data.clinicalGuidance);
+      if (Array.isArray(data.bloodBanks)) setBloodBanks(data.bloodBanks);
+      if (data.assignedHospital) {
+        setAssignedHospital(data.assignedHospital);
+        setSelectedHospital(data.assignedHospital);
+        setConnectionBanner(`🏥 INTAKE MATCHED: ${data.assignedHospital.name} — patient vitals, blood & insurance synced`);
+      }
+    });
     socket.on('dispatch-offer-closed', (data) => {
       if (!data?.reqId) return;
       setIncomingRequest(prev => {
@@ -1533,6 +1574,9 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
       socket.off('warroom-direct-message', onWarRoomMessage);
       socket.off('hospital-facility-recommendations');
       socket.off('hospital:recommendations-updated');
+      socket.off('connection-confirmed');
+      socket.off('clinical-guidance-update');
+      socket.off('onscene-intake:confirmed');
       socket.off('dispatch-offer-closed');
       socket.off('ambulance-unassigned');
       socket.off('patient-data', onPatientData);
@@ -3346,16 +3390,29 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
 
               {/* ACTIVE STATE but NOT ARRIVED YET */}
               {assignedUser && !arrivedAtUser && (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100%', gap: 20, padding: 24 }}>
-                  <div style={{ fontSize: 60 }}>🚑</div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100%', gap: 16, padding: 24 }}>
+                  <div style={{ fontSize: 54 }}>🚑</div>
                   <div style={{ fontFamily: "'Orbitron'", fontSize: 18, color: '#ff6b35', letterSpacing: '0.15em' }}>EN ROUTE TO PATIENT</div>
-                  <div style={{ fontSize: 14, color: 'rgba(160,200,255,0.6)', textAlign: 'center', maxWidth: 400 }}>
-                    AMBULANCE IS DISPATCHED AND HEADED TO THE INCIDENT SITE. STAND BY FOR PATIENT ENROLLMENT.
+                  {connectionBanner && (
+                    <div style={{ maxWidth: 480, width: '100%', padding: '10px 14px', borderRadius: 8, background: 'rgba(0,255,136,0.1)', border: '1px solid #00ff88', color: '#00ff88', fontSize: 11, textAlign: 'center', fontFamily: "'Orbitron'" }}>
+                      {connectionBanner}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 13, color: 'rgba(160,200,255,0.7)', textAlign: 'center', maxWidth: 440 }}>
+                    AMBULANCE IS DISPATCHED AND HEADED TO THE INCIDENT SITE. 2-WAY AUDIO/VIDEO LINK WITH PATIENT & NEAREST HOSPITAL IS ACTIVE.
                   </div>
-                  <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <div style={{ display: 'flex', gap: 10, marginTop: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
                     <button
                       onClick={() => {
                         setArrivedAtUser(true);
+                        const pd = assignedUser?.patientDetails || {};
+                        setOnSceneTriage(prev => ({
+                          ...prev,
+                          bloodGroup: pd.bloodGroup || prev.bloodGroup,
+                          allergies: pd.allergies || prev.allergies,
+                          emergencyContactPhone: pd.emergencyContactPhone || pd.mobile || prev.emergencyContactPhone,
+                          insuranceProvider: pd.insuranceProvider || prev.insuranceProvider
+                        }));
                         if (socket && assignedUser) {
                           socket.emit('paramedic-arrived', { reqId: assignedUser.id });
                         }
@@ -3379,6 +3436,9 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                       ✕ CANCEL ASSIGNMENT (REASSIGN)
                     </button>
                   </div>
+                  <div style={{ width: '100%', maxWidth: 460, marginTop: 8 }}>
+                    <VideoCall socket={socket} role="paramedic" missionId={assignedUser.id} />
+                  </div>
                 </div>
               )}
 
@@ -3393,7 +3453,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                     <div style={{ background: 'rgba(5,20,45,0.8)', border: '1px solid rgba(0,200,255,0.15)', borderRadius: 10, padding: 20, marginBottom: 20 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                         <div style={{ fontFamily: "'Orbitron'", fontSize: 12, color: '#00c8ff', letterSpacing: '0.1em' }}>
-                          PATIENT IDENTITY
+                          PATIENT IDENTITY & TELEMETRY LINK
                         </div>
                         {selectedPatient ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -3401,10 +3461,18 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                             <span style={{ color: '#00ff88', fontSize: 12, fontWeight: 'bold' }}>{PATIENT_NAMES[selectedPatient]}</span>
                           </div>
                         ) : (
-                          <span style={{ color: '#ffb800', fontSize: 11, fontFamily: "'Orbitron'" }}>AWAITING ENROLLMENT (GO TO VITALS TAB)</span>
+                          <span style={{ color: '#00ff88', fontSize: 11, fontFamily: "'Orbitron'" }}>
+                            {intakeSubmitted ? '✅ INTAKE SYNCED WITH HOSPITAL' : 'ON-SCENE — COMPLETE INTAKE BELOW'}
+                          </span>
                         )}
                       </div>
                       
+                      {connectionBanner && (
+                        <div style={{ marginBottom: 12, padding: '8px 12px', borderRadius: 6, background: 'rgba(0,255,136,0.1)', border: '1px solid rgba(0,255,136,0.35)', color: '#00ff88', fontSize: 11, fontFamily: "'Orbitron'" }}>
+                          {connectionBanner}
+                        </div>
+                      )}
+
                       {assignedUser?.patientDetails && (
                         <div style={{ padding: 12, background: 'rgba(0,255,136,0.05)', border: '1px solid rgba(0,255,136,0.15)', borderRadius: 6 }}>
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -3413,10 +3481,180 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                               <div style={{ fontSize: 12, color: '#fff', fontFamily: "'Orbitron'" }}>{assignedUser.patientDetails.name || 'N/A'}</div>
                             </div>
                             <div>
-                              <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'" }}>REPORTED RISK</div>
-                              <div style={{ fontSize: 12, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 'bold' }}>{assignedUser.patientDetails.riskLevel || 'HIGH'}</div>
+                              <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'" }}>BLOOD / ALLERGIES</div>
+                              <div style={{ fontSize: 12, color: '#00ff88', fontFamily: "'Orbitron'", fontWeight: 'bold' }}>
+                                {assignedUser.patientDetails.bloodGroup || onSceneTriage.bloodGroup || 'Pending'}
+                                {(assignedUser.patientDetails.allergies || onSceneTriage.allergies) ? ` • ${assignedUser.patientDetails.allergies || onSceneTriage.allergies}` : ''}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'" }}>FAMILY / EMERGENCY CONTACT</div>
+                              <div style={{ fontSize: 11, color: '#bae6fd' }}>
+                                {assignedUser.patientDetails.emergencyContactPhone || assignedUser.patientDetails.mobile || onSceneTriage.emergencyContactPhone || 'Ask Patient / Family'}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'" }}>INSURANCE / ABHA</div>
+                              <div style={{ fontSize: 11, color: '#ffd166' }}>
+                                {assignedUser.patientDetails.insuranceProvider || onSceneTriage.insuranceProvider || 'Check Cashless / ABHA'}
+                              </div>
                             </div>
                           </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* On-Scene Clinical Triage & Intake Questionnaire */}
+                    <div style={{ background: 'rgba(6,22,48,0.92)', border: '1px solid rgba(0,255,136,0.3)', borderRadius: 10, padding: 18, marginBottom: 20 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                        <div style={{ fontFamily: "'Orbitron'", fontSize: 11, color: '#00ff88', fontWeight: 900, letterSpacing: '0.08em' }}>
+                          🩺 ON-SCENE ARRIVAL QUESTIONNAIRE & HOSPITAL MATCH
+                        </div>
+                        <span style={{ fontSize: 9, padding: '2px 7px', borderRadius: 4, background: intakeSubmitted ? 'rgba(0,255,136,0.16)' : 'rgba(255,184,0,0.16)', color: intakeSubmitted ? '#00ff88' : '#ffb800', fontFamily: "'Share Tech Mono'" }}>
+                          {intakeSubmitted ? 'SYNCED' : 'AWAITING ANSWERS'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
+                        <div>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", display: 'block', marginBottom: 3 }}>EMERGENCY TYPE</label>
+                          <select
+                            value={onSceneTriage.emergencyType}
+                            onChange={e => setOnSceneTriage(prev => ({ ...prev, emergencyType: e.target.value }))}
+                            style={{ width: '100%', padding: '7px 8px', background: '#030d1f', border: '1px solid rgba(0,200,255,0.25)', borderRadius: 5, color: '#fff', fontSize: 11 }}
+                          >
+                            <option value="Trauma / Accident">Trauma / Accident</option>
+                            <option value="Cardiac / Chest Pain">Cardiac / Chest Pain</option>
+                            <option value="Stroke / Neurological">Stroke / Neurological</option>
+                            <option value="Respiratory Distress">Respiratory Distress</option>
+                            <option value="Obstetric / Pediatric">Obstetric / Pediatric</option>
+                            <option value="Burns / Critical Poisoning">Burns / Critical Poisoning</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", display: 'block', marginBottom: 3 }}>CONSCIOUSNESS (AVPU)</label>
+                          <select
+                            value={onSceneTriage.avpu}
+                            onChange={e => setOnSceneTriage(prev => ({ ...prev, avpu: e.target.value }))}
+                            style={{ width: '100%', padding: '7px 8px', background: '#030d1f', border: '1px solid rgba(0,200,255,0.25)', borderRadius: 5, color: '#fff', fontSize: 11 }}
+                          >
+                            <option value="A">A — Alert &amp; Oriented</option>
+                            <option value="V">V — Responds to Voice</option>
+                            <option value="P">P — Responds to Pain</option>
+                            <option value="U">U — Unresponsive (Critical Airway)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", display: 'block', marginBottom: 3 }}>BLOOD GROUP</label>
+                          <select
+                            value={onSceneTriage.bloodGroup}
+                            onChange={e => setOnSceneTriage(prev => ({ ...prev, bloodGroup: e.target.value }))}
+                            style={{ width: '100%', padding: '7px 8px', background: '#030d1f', border: '1px solid rgba(0,200,255,0.25)', borderRadius: 5, color: '#fff', fontSize: 11 }}
+                          >
+                            <option value="">Unknown / Crossmatch</option>
+                            {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map(bg => (
+                              <option key={bg} value={bg}>{bg}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", display: 'block', marginBottom: 3 }}>FAMILY CONTACT PHONE</label>
+                          <input
+                            value={onSceneTriage.emergencyContactPhone}
+                            onChange={e => setOnSceneTriage(prev => ({ ...prev, emergencyContactPhone: e.target.value }))}
+                            placeholder="+91 Family / Next-of-kin"
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '7px 8px', background: '#030d1f', border: '1px solid rgba(0,200,255,0.25)', borderRadius: 5, color: '#fff', fontSize: 11 }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", display: 'block', marginBottom: 3 }}>INSURANCE / AYUSHMAN / ABHA</label>
+                          <input
+                            value={onSceneTriage.insuranceProvider}
+                            onChange={e => setOnSceneTriage(prev => ({ ...prev, insuranceProvider: e.target.value }))}
+                            placeholder="Insurer or ABHA ID"
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '7px 8px', background: '#030d1f', border: '1px solid rgba(0,200,255,0.25)', borderRadius: 5, color: '#fff', fontSize: 11 }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", display: 'block', marginBottom: 3 }}>KNOWN ALLERGIES</label>
+                          <input
+                            value={onSceneTriage.allergies}
+                            onChange={e => setOnSceneTriage(prev => ({ ...prev, allergies: e.target.value }))}
+                            placeholder="e.g. Penicillin / None"
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '7px 8px', background: '#030d1f', border: '1px solid rgba(0,200,255,0.25)', borderRadius: 5, color: '#fff', fontSize: 11 }}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ marginBottom: 10 }}>
+                        <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", marginBottom: 5 }}>REQUIRED HOSPITAL RESOURCES</div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {['ICU', 'VENTILATOR', 'OT', 'BLOOD'].map(need => {
+                            const active = onSceneTriage.criticalNeeds.includes(need);
+                            return (
+                              <button
+                                key={need}
+                                type="button"
+                                onClick={() => setOnSceneTriage(prev => ({
+                                  ...prev,
+                                  criticalNeeds: active
+                                    ? prev.criticalNeeds.filter(n => n !== need)
+                                    : [...prev.criticalNeeds, need]
+                                }))}
+                                style={{
+                                  padding: '5px 10px', borderRadius: 5, cursor: 'pointer', fontSize: 10, fontFamily: "'Orbitron'", fontWeight: 'bold',
+                                  background: active ? 'rgba(0,255,136,0.2)' : 'rgba(255,255,255,0.04)',
+                                  border: `1px solid ${active ? '#00ff88' : 'rgba(255,255,255,0.14)'}`,
+                                  color: active ? '#00ff88' : '#94a3b8'
+                                }}
+                              >
+                                {active ? '✓ ' : '+ '}{need}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!socket || !assignedUser) return;
+                          socket.emit('submit-onscene-intake', {
+                            reqId: assignedUser.id,
+                            triage: onSceneTriage,
+                            patientUpdates: {
+                              bloodGroup: onSceneTriage.bloodGroup,
+                              allergies: onSceneTriage.allergies,
+                              emergencyContactPhone: onSceneTriage.emergencyContactPhone,
+                              insuranceProvider: onSceneTriage.insuranceProvider,
+                              issue: onSceneTriage.emergencyType
+                            },
+                            autoAttachBestHospital: true
+                          });
+                          setIntakeSubmitted(true);
+                          showAlert('🏥 On-Scene Intake sent! Best-fit verified hospital attached & continuous sync enabled.');
+                        }}
+                        style={{
+                          width: '100%', padding: '10px 14px', borderRadius: 6, border: 'none', cursor: 'pointer',
+                          background: 'linear-gradient(90deg, #00ff88, #00c8ff)', color: '#020617',
+                          fontFamily: "'Orbitron'", fontSize: 11, fontWeight: 900, letterSpacing: '0.06em'
+                        }}
+                      >
+                        🏥 SUBMIT INTAKE, MATCH CAPABLE HOSPITAL &amp; STREAM PATIENT FILE
+                      </button>
+
+                      {clinicalGuidance.length > 0 && (
+                        <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 6, background: 'rgba(255,184,0,0.08)', border: '1px solid rgba(255,184,0,0.28)' }}>
+                          <div style={{ fontSize: 9, color: '#ffb800', fontFamily: "'Orbitron'", fontWeight: 'bold', marginBottom: 4 }}>
+                            ⚡ CONTINUOUS CLINICAL, BLOOD &amp; INSURANCE GUIDANCE
+                          </div>
+                          {clinicalGuidance.map((tip, i) => (
+                            <div key={i} style={{ fontSize: 10, color: '#ffe8a3', lineHeight: 1.35, marginBottom: 2 }}>• {tip}</div>
+                          ))}
+                          {bloodBanks.length > 0 && (
+                            <div style={{ fontSize: 10, color: '#fca5a5', marginTop: 4 }}>
+                              🩸 Nearest Blood Bank Verified: {bloodBanks[0]?.name || `${bloodBanks.length} bank(s) nearby`}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -3564,6 +3802,8 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                         originMarker={assignedUser?.userLocation}
                         destinationMarker={selectedHospital?.pos ? { lat: selectedHospital.pos.lat, lng: selectedHospital.pos.lng } : (selectedHospital?.location ? { lat: selectedHospital.location.lat, lng: selectedHospital.location.lng } : null)}
                         junctions={[]}
+                        incidents={Object.values(trafficIncidents || {})}
+                        greenCorridorActive={greenCorridorActive}
                         mode="driver"
                       />
                     </div>
