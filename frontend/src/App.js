@@ -1504,6 +1504,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
   const [groupNumber, setGroupNumber] = useState('');
   const [consentToShareData, setConsentToShareData] = useState(false);
   const [patientCity, setPatientCity] = useState('');
+  const [patientLat, setPatientLat] = useState('');
+  const [patientLng, setPatientLng] = useState('');
 
   // New Ambulance Fields
   const [licenseExpiry, setLicenseExpiry] = useState('');
@@ -1652,6 +1654,9 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         if (target === 'ambulance') {
           setAmbLat(la);
           setAmbLng(ln);
+        } else if (target === 'user') {
+          setPatientLat(la);
+          setPatientLng(ln);
         } else {
           setLat(la);
           setLng(ln);
@@ -1659,12 +1664,38 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         setLocatingGps(false);
       },
       (err) => {
-        setError(`GPS lookup failed (${err.message}). Please enter latitude & longitude manually.`);
+        if (target !== 'auto') {
+          setError(`GPS lookup failed (${err.message}). Please enter latitude & longitude manually.`);
+        }
         setLocatingGps(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   };
+
+  // Auto-capture real-world device GPS when registering a user or ambulance unit
+  useEffect(() => {
+    if (!isRegister || !navigator.geolocation) return;
+    if (defaultRole === 'ambulance' && (!ambLat || !ambLng)) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setAmbLat(prev => prev || pos.coords.latitude.toFixed(6));
+          setAmbLng(prev => prev || pos.coords.longitude.toFixed(6));
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    } else if (defaultRole === 'user' && (!patientLat || !patientLng)) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setPatientLat(prev => prev || pos.coords.latitude.toFixed(6));
+          setPatientLng(prev => prev || pos.coords.longitude.toFixed(6));
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+  }, [isRegister, defaultRole, ambLat, ambLng, patientLat, patientLng]);
 
   useEffect(() => {
     if (regQrCode) localStorage.setItem(`draft_${defaultRole}_regQrCode`, regQrCode);
@@ -1838,7 +1869,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
       } else if (defaultRole === 'user') {
         // Patient registration
         endpoint = '/api/auth/register-patient';
-        payload = { name: driverName, email, password, mobile: contactInfo, city: patientCity, abhaNumber: vehicleNo, abhaAddress, bloodGroup, allergies, chronicConditions, dob, gender, emergencyContactName, emergencyContactRelationship, emergencyContactPhone, insuranceProvider, policyNumber, groupNumber, consentToShareData };
+        payload = { name: driverName, email, password, mobile: contactInfo, city: patientCity, lat: patientLat || undefined, lng: patientLng || undefined, abhaNumber: vehicleNo, abhaAddress, bloodGroup, allergies, chronicConditions, dob, gender, emergencyContactName, emergencyContactRelationship, emergencyContactPhone, insuranceProvider, policyNumber, groupNumber, consentToShareData };
       } else {
         endpoint = '/api/auth/register-hospital';
         payload = { name: hospitalName, contactInfo: hospitalContact, address: hospAddress, lat, lng, totalBeds, icuBeds, ventilators, password, licenseNumber, departments, bayCapacity, adminEmail, traumaTier, accreditationId };
@@ -2336,6 +2367,24 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <label style={{ fontSize: 9, color: '#00c8ff', fontFamily: "'Share Tech Mono'" }}>CITY / RESIDENTIAL LOCATION (FOR EMERGENCY MAP PIN)</label>
                       <input type="text" value={patientCity} onChange={(e) => setPatientCity(e.target.value)} placeholder="e.g. Mumbai, Bengaluru, Pune" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 6, border: '1px solid rgba(0,255,136,0.2)', background: 'rgba(0,255,136,0.04)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 9, color: '#00ff88', fontFamily: "'Share Tech Mono'" }}>DEVICE GPS COORDINATES (AUTO-CAPTURED)</span>
+                        <button type="button" onClick={() => captureRegistrationGps('user')} disabled={locatingGps} style={{ background: 'rgba(0,255,136,0.15)', border: '1px solid #00ff88', color: '#00ff88', padding: '4px 8px', borderRadius: 4, fontSize: 9, cursor: 'pointer', fontFamily: "'Share Tech Mono'" }}>
+                          {locatingGps ? 'LOCATING...' : '📍 USE CURRENT GPS'}
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', gap: 10 }}>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LATITUDE</label>
+                          <input type="text" value={patientLat} onChange={(e) => setPatientLat(e.target.value)} placeholder="Auto-fetched from device" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                        </div>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LONGITUDE</label>
+                          <input type="text" value={patientLng} onChange={(e) => setPatientLng(e.target.value)} placeholder="Auto-fetched from device" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                        </div>
+                      </div>
                     </div>
                     <div style={{ display: 'flex', gap: 10 }}>
                       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>

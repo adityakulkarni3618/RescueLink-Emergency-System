@@ -2392,17 +2392,24 @@ io.on('connection', (socket) => {
     if (!account) {
       account = await User.findOne({ where: { email: unitId } });
     }
-    const lat = data.location?.lat || (account && account.lat) || 18.5204;
-    const lng = data.location?.lng || (account && account.lng) || 73.8567;
+    const rawLiveLat = parseFloat(data?.location?.lat ?? data?.lat ?? data?.latitude);
+    const rawLiveLng = parseFloat(data?.location?.lng ?? data?.lng ?? data?.longitude);
+    const hasLiveCoords = Number.isFinite(rawLiveLat) && Number.isFinite(rawLiveLng) && !(rawLiveLat === 0 && rawLiveLng === 0);
+    const dbAmbLat = parseFloat(ambulanceRecord?.latitude ?? account?.lat);
+    const dbAmbLng = parseFloat(ambulanceRecord?.longitude ?? account?.lng);
+    const hasDbCoords = Number.isFinite(dbAmbLat) && Number.isFinite(dbAmbLng) && !(dbAmbLat === 0 && dbAmbLng === 0);
+    const lat = hasLiveCoords ? rawLiveLat : (hasDbCoords ? dbAmbLat : null);
+    const lng = hasLiveCoords ? rawLiveLng : (hasDbCoords ? dbAmbLng : null);
 
     const registryData = {
-      id: (account && account.id) || (ambulanceRecord && ambulanceRecord.id) || data.id,
-      unitId: (account && account.vehicleNo) || (ambulanceRecord && ambulanceRecord.vehicleNo) || unitId,
-      name: (account && account.name) || (ambulanceRecord && ambulanceRecord.driverName) || data.name,
-      contactInfo: (account && account.mobile) || (ambulanceRecord && ambulanceRecord.contactInfo) || data.contactInfo,
-      driverName: (account && account.driverName) || (ambulanceRecord && ambulanceRecord.driverName) || data.driverName,
-      vehicleNo: (account && account.vehicleNo) || (ambulanceRecord && ambulanceRecord.vehicleNo) || data.vehicleNo || unitId,
-      type: (account && account.unitType) || (ambulanceRecord && ambulanceRecord.type) || data.type || 'ALS'
+      id: (ambulanceRecord && ambulanceRecord.id) || (account && account.id) || data.id,
+      dbId: ambulanceRecord?.id || null,
+      unitId: (ambulanceRecord && ambulanceRecord.vehicleNo) || (account && account.vehicleNo) || unitId,
+      name: (ambulanceRecord && ambulanceRecord.driverName) || (account && account.name) || data.name,
+      contactInfo: (ambulanceRecord && ambulanceRecord.contactInfo) || (account && account.mobile) || data.contactInfo,
+      driverName: (ambulanceRecord && ambulanceRecord.driverName) || (account && account.driverName) || data.driverName,
+      vehicleNo: (ambulanceRecord && ambulanceRecord.vehicleNo) || (account && account.vehicleNo) || data.vehicleNo || unitId,
+      type: (ambulanceRecord && ambulanceRecord.type) || (account && account.unitType) || data.type || 'ALS'
     };
 
     if (ambulanceRecord && ambulanceRecord.id) {
@@ -2410,7 +2417,8 @@ io.on('connection', (socket) => {
     }
     delete ambulances[`registry_amb_${unitId}`];
 
-    ambulances[socket.id] = { ...data, ...registryData, location: { lat, lng }, socketId: socket.id, available: true };
+    const resolvedLocation = (lat !== null && lng !== null) ? { lat, lng } : null;
+    ambulances[socket.id] = { ...data, ...registryData, location: resolvedLocation, socketId: socket.id, available: true };
     if (registryData.id) socket.join(`ambulance:${registryData.id}`);
     if (ambulanceRecord?.id) {
       socket.join(`ambulance:${ambulanceRecord.id}`);
@@ -2504,14 +2512,34 @@ io.on('connection', (socket) => {
       console.log(`[SOCKET_LOG] registration rejected: Hospital is inactive or pending approval`);
       return socket.emit('error-alert', { message: 'PENDING_APPROVAL: Your hospital registration is pending review by the City Administration.' });
     }
+    // Authoritative physical hospital coordinates come from the DB record entered during registration.
+    const dbLat = parseFloat(account.lat);
+    const dbLng = parseFloat(account.lng);
+    const hasDbCoords = Number.isFinite(dbLat) && Number.isFinite(dbLng) && !(dbLat === 0 && dbLng === 0);
+    const fallbackLat = parseFloat(data.lat ?? data.pos?.lat ?? data.location?.lat);
+    const fallbackLng = parseFloat(data.lng ?? data.pos?.lng ?? data.location?.lng);
+    const finalLat = hasDbCoords ? dbLat : (Number.isFinite(fallbackLat) ? fallbackLat : null);
+    const finalLng = hasDbCoords ? dbLng : (Number.isFinite(fallbackLng) ? fallbackLng : null);
+
     const registryData = {
-      lat: data.lat || data.pos?.lat || account.lat,
-      lng: data.lng || data.pos?.lng || account.lng,
+      id: account.id,
+      hospitalId: account.id,
+      lat: finalLat,
+      lng: finalLng,
       name: account.name,
       contactInfo: account.contact_number
     };
 
-    hospitals[socket.id] = { ...data, ...registryData, pos: { lat: data.lat || data.pos?.lat || account?.lat, lng: data.lng || data.pos?.lng || account?.lng }, socketId: socket.id, isBusy: false, isOnline: true, _isRegistryEntry: false };
+    hospitals[socket.id] = {
+      ...data,
+      ...registryData,
+      pos: (finalLat !== null && finalLng !== null) ? { lat: finalLat, lng: finalLng } : null,
+      location: (finalLat !== null && finalLng !== null) ? { lat: finalLat, lng: finalLng } : null,
+      socketId: socket.id,
+      isBusy: false,
+      isOnline: true,
+      _isRegistryEntry: false
+    };
     socket.join('global_hospitals');
     socket.join(`hospital:${id}`);
     socket.join(`entity:${id}`);

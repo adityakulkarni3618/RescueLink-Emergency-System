@@ -326,6 +326,11 @@ router.post('/login', validate(loginBody), async (req, res) => {
         contactInfo: ambulanceUnit.contactInfo,
         type: ambulanceUnit.type,
         hospital_id: ambulanceUnit.hospital_id,
+        latitude: ambulanceUnit.latitude,
+        longitude: ambulanceUnit.longitude,
+        lat: ambulanceUnit.latitude,
+        lng: ambulanceUnit.longitude,
+        station_name: ambulanceUnit.station_name,
         equipment_checklist: ambulanceUnit.equipment_checklist,
         crew_members: ambulanceUnit.crew_members,
         license_number: ambulanceUnit.license_number,
@@ -336,6 +341,10 @@ router.post('/login', validate(loginBody), async (req, res) => {
     } else if (isHospitalTableLogin && hospitalUnit) {
       extraData = {
         hospital_id: hospitalUnit.id,
+        hospitalName: hospitalUnit.name,
+        lat: hospitalUnit.lat,
+        lng: hospitalUnit.lng,
+        address: hospitalUnit.address,
         total_beds: hospitalUnit.total_beds,
         icu_beds: hospitalUnit.icu_beds,
         ventilators: hospitalUnit.ventilators,
@@ -360,6 +369,11 @@ router.post('/login', validate(loginBody), async (req, res) => {
           contactInfo: amb.contactInfo,
           type: amb.type,
           hospital_id: amb.hospital_id,
+          latitude: amb.latitude,
+          longitude: amb.longitude,
+          lat: amb.latitude,
+          lng: amb.longitude,
+          station_name: amb.station_name,
           equipment_checklist: amb.equipment_checklist,
           crew_members: amb.crew_members,
           license_number: amb.license_number,
@@ -375,6 +389,9 @@ router.post('/login', validate(loginBody), async (req, res) => {
           extraData = {
             hospital_id: hospital.id,
             hospitalName: hospital.name,
+            lat: hospital.lat,
+            lng: hospital.lng,
+            address: hospital.address,
             total_beds: hospital.total_beds,
             icu_beds: hospital.icu_beds,
             ventilators: hospital.ventilators,
@@ -711,6 +728,10 @@ router.get('/me', verifyToken(), async (req, res) => {
     if (hospital) {
       payload.hospital = typeof hospital.toJSON === 'function' ? hospital.toJSON() : hospital;
       payload.hospital_id = hospital.id;
+      payload.hospitalName = hospital.name;
+      payload.lat = hospital.lat;
+      payload.lng = hospital.lng;
+      payload.address = hospital.address;
       payload.total_beds = hospital.total_beds;
       payload.icu_beds = hospital.icu_beds;
       payload.ventilators = hospital.ventilators;
@@ -731,6 +752,11 @@ router.get('/me', verifyToken(), async (req, res) => {
       payload.contactInfo = ambulance.contactInfo;
       payload.type = ambulance.type;
       payload.hospital_id = ambulance.hospital_id;
+      payload.latitude = ambulance.latitude;
+      payload.longitude = ambulance.longitude;
+      payload.lat = ambulance.latitude;
+      payload.lng = ambulance.longitude;
+      payload.station_name = ambulance.station_name;
       payload.equipment_checklist = ambulance.equipment_checklist;
       payload.crew_members = ambulance.crew_members;
       payload.license_number = ambulance.license_number;

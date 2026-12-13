@@ -496,11 +496,11 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           }
         } catch (err) { console.warn(`Provider ${url} failed`); }
       }
-      setLocationMethod('System Default');
-      return { lat: 12.9716, lng: 77.5946 }; // Bengaluru Fallback
+      setLocationMethod('GPS Unavailable — Enter City');
+      return null;
     };
 
-    // Google Maps Behavior: Always try current live GPS first on startup
+    // Always try real device GPS first on startup, then registered profile coordinates
     if (navigator.geolocation) {
       setLocationMethod('Acquiring GPS...');
       navigator.geolocation.getCurrentPosition(
@@ -512,7 +512,6 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         },
         async (err) => {
           console.warn('User Geolocation Denied/Error:', err);
-          // Check registered profile location as secondary fallback if GPS fails/denied
           let profileLoc = null;
           try {
             const uStr = sessionStorage.getItem('rescuelink_user');
@@ -530,16 +529,20 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             setMapCenter([profileLoc.lat, profileLoc.lng]);
           } else {
             const loc = await fetchIpLocation();
-            setUserLocation(loc);
-            setMapCenter([loc.lat, loc.lng]);
+            if (loc) {
+              setUserLocation(loc);
+              setMapCenter([loc.lat, loc.lng]);
+            }
           }
         },
         { enableHighAccuracy: true, timeout: 8000 }
       );
     } else {
       fetchIpLocation().then(loc => {
-        setUserLocation(loc);
-        setMapCenter([loc.lat, loc.lng]);
+        if (loc) {
+          setUserLocation(loc);
+          setMapCenter([loc.lat, loc.lng]);
+        }
       });
     }
   }, []);

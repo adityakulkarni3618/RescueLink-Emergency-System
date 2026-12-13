@@ -1122,17 +1122,17 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
         try {
           const res = await fetch(url);
           const data = await res.json();
-          const lat = data.latitude || data.lat;
-          const lng = data.longitude || data.lon;
-          if (lat && lng) {
+          const lat = parseFloat(data.latitude || data.lat);
+          const lng = parseFloat(data.longitude || data.lon);
+          if (Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)) {
             setLocationMethod('IP Geolocation');
             return { lat, lng };
           }
         } catch (err) { console.warn(`Provider ${url} failed`); }
       }
-      
-      setLocationMethod('System Default');
-      return { lat: 12.9716, lng: 77.5946 }; // Bengaluru Fallback
+
+      setLocationMethod('UNAVAILABLE');
+      return null;
     };
 
     if (navigator.geolocation) {
@@ -1195,8 +1195,12 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
             setLocationMethod('STALE');
           }
 
-          setLocation(fallbackLoc);
-          socket.emit('location-update', fallbackLoc);
+          if (fallbackLoc) {
+            setLocation(fallbackLoc);
+            socket.emit('location-update', fallbackLoc);
+          } else {
+            setLocation(null);
+          }
           socket.emit('register-ambulance', { 
             location: fallbackLoc, 
             available: true, 
@@ -1221,11 +1225,15 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
           setLocationMethod('Registered Profile Coordinates');
         } else {
           fallbackLoc = await fetchIpLocation();
+          setLocationMethod(fallbackLoc ? 'IP Geolocation' : 'UNAVAILABLE');
         }
-        setLocation(fallbackLoc);
-        setLocationMethod('UNAVAILABLE');
         setGpsError('HTML5 Geolocation is not supported in this browser.');
-        socket.emit('location-update', fallbackLoc);
+        if (fallbackLoc) {
+          setLocation(fallbackLoc);
+          socket.emit('location-update', fallbackLoc);
+        } else {
+          setLocation(null);
+        }
         socket.emit('register-ambulance', { 
           location: fallbackLoc, 
           available: true, 

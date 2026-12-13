@@ -1896,35 +1896,14 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
   const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 900 : true));
   const [fhirPreviewData, setFhirPreviewData] = useState(null);
   useEffect(() => {
-    if (authHospital && authHospital.lat && authHospital.lng && !isNaN(parseFloat(authHospital.lat)) && !isNaN(parseFloat(authHospital.lng))) {
-      setHospitalGps({ lat: parseFloat(authHospital.lat), lng: parseFloat(authHospital.lng) });
-      return;
+    const rawLat = authHospital?.lat ?? authHospital?.latitude;
+    const rawLng = authHospital?.lng ?? authHospital?.longitude;
+    const parsedLat = parseFloat(rawLat);
+    const parsedLng = parseFloat(rawLng);
+    if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng) && !(parsedLat === 0 && parsedLng === 0)) {
+      setHospitalGps({ lat: parsedLat, lng: parsedLng });
     }
-
-    const fetchIpLocation = async () => {
-      try {
-        const res = await fetch('https://ipapi.co/json/');
-        const data = await res.json();
-        if (data && data.latitude && data.longitude) {
-          return { lat: data.latitude, lng: data.longitude };
-        }
-      } catch (err) { console.warn('IP Location failed', err); }
-      return null;
-    };
-
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => setHospitalGps({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        async () => {
-          const loc = await fetchIpLocation();
-          setHospitalGps(loc);
-        },
-        { enableHighAccuracy: true, timeout: 5000 }
-      );
-    } else {
-      fetchIpLocation().then(loc => setHospitalGps(loc));
-    }
-  }, [authHospital?.lat, authHospital?.lng]);
+  }, [authHospital?.lat, authHospital?.latitude, authHospital?.lng, authHospital?.longitude]);
 
   // Sync tab state with URL hash (e.g. #hospital/settings, #hospital/triage)
   useEffect(() => {
@@ -2141,21 +2120,12 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
         setLoginError('');
         if (found.internalId) setActiveHospitalId(found.internalId);
 
-        // Use exact registered profile coordinates
+        // Use exact registered profile coordinates from DB
         let hospitalGps = null;
         if (found.lat && found.lng && !isNaN(parseFloat(found.lat)) && !isNaN(parseFloat(found.lng))) {
           hospitalGps = { lat: parseFloat(found.lat), lng: parseFloat(found.lng) };
-        } else {
-          try {
-            const baseLoc = await fetchIpLocation();
-            const hash = inputId.split('').reduce((a, b) => a + b.charCodeAt(0), 0);
-            hospitalGps = {
-              lat: baseLoc.lat + (hash % 10) * 0.005,
-              lng: baseLoc.lng + (hash % 7) * 0.005
-            };
-          } catch (e) {
-            hospitalGps = { lat: found.lat || data.lat || 18.5204, lng: found.lng || data.lng || 73.8567 };
-          }
+        } else if (data.lat && data.lng && !isNaN(parseFloat(data.lat)) && !isNaN(parseFloat(data.lng))) {
+          hospitalGps = { lat: parseFloat(data.lat), lng: parseFloat(data.lng) };
         }
 
         if (hospitalGps) setHospitalGps(hospitalGps);
@@ -2215,13 +2185,17 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
 
     const finalInputId = loginId || user.hospital_id || user.id || 'HOSP-GENERIC';
 
+    const regLat = parseFloat(user.hospital?.lat ?? user.lat);
+    const regLng = parseFloat(user.hospital?.lng ?? user.lng);
+    const hasRegCoords = Number.isFinite(regLat) && Number.isFinite(regLng) && !(regLat === 0 && regLng === 0);
+
     const found = {
       hospitalId: user.hospital_id || finalInputId,
-      name: user.hospitalName || user.name || 'Emergency Center',
+      name: user.hospitalName || user.hospital?.name || user.name || 'Emergency Center',
       adminName: user.name || 'Dr. Command',
       internalId: (user.hospital_id || finalInputId).toString().toLowerCase(),
-      lat: user.lat || 19.0760,
-      lng: user.lng || 72.8777
+      lat: hasRegCoords ? regLat : null,
+      lng: hasRegCoords ? regLng : null
     };
 
     // Always overwrite hospitalId with the real database UUID returned by the server
@@ -2234,26 +2208,17 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
     setLoginError('');
     if (found.internalId) setActiveHospitalId(found.internalId);
 
-    let hospitalGps = null;
-    if (found.lat && found.lng && !isNaN(parseFloat(found.lat)) && !isNaN(parseFloat(found.lng))) {
-      hospitalGps = { lat: parseFloat(found.lat), lng: parseFloat(found.lng) };
-    } else {
-      try {
-        const baseLoc = await fetchIpLocation();
-        const hash = finalInputId.split('').reduce((a, b) => a + b.charCodeAt(0), 0);
-        hospitalGps = {
-          lat: baseLoc.lat + (hash % 10) * 0.005,
-          lng: baseLoc.lng + (hash % 7) * 0.005
-        };
-      } catch (e) {
-        hospitalGps = { lat: found.lat || user.lat || 18.5204, lng: found.lng || user.lng || 73.8567 };
-      }
-    }
+    const hospitalGps = hasRegCoords ? { lat: regLat, lng: regLng } : null;
+    if (hospitalGps) setHospitalGps(hospitalGps);
 
     if (socket) socket.emit('register-hospital', {
       hospitalId: found.hospitalId,
+      id: found.hospitalId,
       name: found.name,
       adminName: found.adminName,
+      lat: hospitalGps?.lat,
+      lng: hospitalGps?.lng,
+      pos: hospitalGps,
       location: hospitalGps,
       available: true,
       token: token
