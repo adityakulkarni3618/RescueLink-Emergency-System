@@ -2476,8 +2476,12 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('register-hospital', async (data) => {
-    let { id, token } = data;
+  socket.on('register-hospital', async (data = {}) => {
+    let id = data.id || data.hospitalId;
+    const { token } = data;
+    if (!id) {
+      return socket.emit('error-alert', { message: 'INVALID_PAYLOAD: Missing hospital id.' });
+    }
     const legacyMap = {
       'HOSP-001': 'd3b07384-d113-4956-a5d2-000000000001',
       'HOSP-002': 'd3b07384-d113-4956-a5d2-000000000002',
@@ -2668,7 +2672,40 @@ io.on('connection', (socket) => {
       return socket.emit('error-alert', { message: 'Malformed Request: Missing GPS or Medical Data' });
     }
 
-    const { patientDetails, userLocation } = data;
+    const { userLocation } = data;
+    let patientDetails = { ...data.patientDetails };
+    const isRegisteredUser = Boolean(data.userId && typeof data.userId === 'string' && !data.userId.startsWith('guest_'));
+
+    if (isRegisteredUser) {
+      try {
+        const { User } = require('./utils/db');
+        const dbUser = await User.findByPk(data.userId);
+        if (dbUser) {
+          patientDetails = {
+            name: patientDetails.name || dbUser.name,
+            mobile: patientDetails.mobile || dbUser.mobile,
+            email: patientDetails.email || dbUser.email,
+            bloodGroup: patientDetails.bloodGroup || dbUser.blood_group || '',
+            allergies: patientDetails.allergies || dbUser.allergies || '',
+            chronicConditions: patientDetails.chronicConditions || dbUser.chronic_conditions || '',
+            dob: patientDetails.dob || dbUser.dob || '',
+            gender: patientDetails.gender || dbUser.gender || '',
+            abhaNumber: patientDetails.abhaNumber || dbUser.abha_number || '',
+            abhaAddress: patientDetails.abhaAddress || dbUser.abha_address || '',
+            emergencyContactName: patientDetails.emergencyContactName || dbUser.emergency_contact_name || '',
+            emergencyContactRelationship: patientDetails.emergencyContactRelationship || dbUser.emergency_contact_relationship || '',
+            emergencyContactPhone: patientDetails.emergencyContactPhone || dbUser.emergency_contact_phone || '',
+            insuranceProvider: patientDetails.insuranceProvider || dbUser.insurance_provider || '',
+            policyNumber: patientDetails.policyNumber || dbUser.policy_number || '',
+            groupNumber: patientDetails.groupNumber || dbUser.group_number || '',
+            isRegisteredPatient: true,
+            ...patientDetails
+          };
+        }
+      } catch (hydrateErr) {
+        console.warn('[PATIENT HYDRATE WARN]', hydrateErr.message);
+      }
+    }
 
     // Idempotency check: see if there is an active request in the last 10 minutes
     const tenMinutesAgo = Date.now() - 10 * 60 * 1000;
@@ -2714,7 +2751,11 @@ io.on('connection', (socket) => {
     socket.emit('request-acknowledged', { id: reqId, status: 'searching', radiusKm: 10, hospitalRadiusKm: 20 });
 
     const { dispatchTiered } = require('./services/dispatchAgent');
-    const { broadcastToNearbyHospitals, MAX_HOSPITAL_RADIUS_KM, serializeHospitalRecommendation } = require('./services/hospitalMatchingAgent');
+    const { broadcastToNearbyHospitals, MAX_HOSPITAL_RADIUS_KM, serializeHospitalRecommendation, buildClinicalGuidance } = require('./services/hospitalMatchingAgent');
+
+    const initialGuidance = buildClinicalGuidance({ patientDetails });
+    activeRequests[reqId].clinicalGuidance = initialGuidance;
+    socket.emit('clinical-guidance-update', { reqId, guidance: initialGuidance, patientDetails });
 
     // Broadcast incoming emergency requests ONLY to verified active hospitals within 20 km (shortest distance first)
     let rankedHospitals20km = [];
@@ -2773,14 +2814,24 @@ io.on('connection', (socket) => {
   });
 
 
-  socket.on('ambulance-arrived', (data) => {
+  const handleParamedicArrived = (data = {}) => {
     const req = activeRequests[data.reqId];
     if (req) {
       req.arrivedAtUser = true;
-      io.to(req.userSocket).emit('ambulance-arrived', data);
-      io.to(`mission_${req.id}`).emit('ambulance-arrived', data);
+      req.arrivedAt = Date.now();
+      const arrivalPayload = {
+        ...data,
+        reqId: req.id,
+        unitId: req.unitId || 'EMS Unit',
+        arrivedAt: req.arrivedAt,
+        patientDetails: req.patientDetails || {}
+      };
+      if (req.userSocket) io.to(req.userSocket).emit('ambulance-arrived', arrivalPayload);
+      io.to(`mission_${req.id}`).emit('ambulance-arrived', arrivalPayload);
+      io.to(`mission_${req.id}`).emit('ambulance:arrival-confirmed', arrivalPayload);
+      socket.emit('ambulance:arrival-confirmed', arrivalPayload);
 
-      // FCM Push Notification for user/patient
+      // Push notification for user/patient
       if (req.userSocketId) {
         User.findByPk(req.userSocketId).then(user => {
           if (user && user.fcm_token) {
@@ -2788,6 +2839,98 @@ io.on('connection', (socket) => {
           }
         }).catch(err => console.error('[PUSH ERROR] User fetch failed:', err.message));
       }
+    }
+  };
+  socket.on('ambulance-arrived', handleParamedicArrived);
+  socket.on('paramedic-arrived', handleParamedicArrived);
+
+  socket.on('submit-onscene-intake', async (data = {}) => {
+    const { reqId, triage = {}, patientUpdates = {}, selectedHospitalId = null, autoAttachBestHospital = true } = data;
+    const req = activeRequests[reqId];
+    if (!req) return socket.emit('error-alert', { message: 'Active mission not found for intake.' });
+
+    req.patientDetails = {
+      ...(req.patientDetails || {}),
+      ...patientUpdates,
+      bloodGroup: patientUpdates.bloodGroup || triage.bloodGroup || req.patientDetails?.bloodGroup || '',
+      issue: triage.emergencyType || patientUpdates.issue || req.patientDetails?.issue || 'Emergency Care'
+    };
+    req.onSceneTriage = {
+      ...triage,
+      submittedAt: new Date().toISOString(),
+      submittedBy: socket.id
+    };
+
+    let nearbyBloodBanks = [];
+    try {
+      const origin = req.userLocation || req.ambulanceLocation;
+      if (origin?.lat && origin?.lng) {
+        const eraktKoshService = require('./utils/eraktKosh');
+        nearbyBloodBanks = await eraktKoshService.getBloodBanks(origin.lat, origin.lng);
+      }
+    } catch { /* non-blocking blood bank lookup */ }
+
+    const { rankHospitals, serializeHospitalRecommendation, buildClinicalGuidance, MAX_HOSPITAL_RADIUS_KM } = require('./services/hospitalMatchingAgent');
+    const clinicalGuidance = buildClinicalGuidance({
+      patientDetails: req.patientDetails,
+      triage: req.onSceneTriage,
+      bloodBanks: nearbyBloodBanks
+    });
+    req.clinicalGuidance = clinicalGuidance;
+
+    // Broadcast updated patient details & clinical guidance immediately to all mission peers + current hospital
+    io.to(`mission_${reqId}`).emit('patient-data', { reqId, ...req.patientDetails, triage: req.onSceneTriage, clinicalGuidance });
+    io.to(`mission_${reqId}`).emit('clinical-guidance-update', { reqId, guidance: clinicalGuidance, bloodBanks: nearbyBloodBanks, triage: req.onSceneTriage, patientDetails: req.patientDetails });
+    if (req.hospitalId) {
+      io.to(`hospital:${req.hospitalId}`).emit('patient-data', { reqId, ...req.patientDetails, triage: req.onSceneTriage, clinicalGuidance });
+    }
+
+    try {
+      const origin = req.ambulanceLocation || req.userLocation;
+      const ranked = await rankHospitals(parseFloat(origin.lat), parseFloat(origin.lng), {
+        excludeHospitalIds: req.declinedHospitalIds || [],
+        criticalNeeds: req.onSceneTriage.criticalNeeds || []
+      });
+      const recs = ranked.map(serializeHospitalRecommendation);
+      const recPayload = { missionId: reqId, radiusKm: MAX_HOSPITAL_RADIUS_KM, top: recs, hospitals: recs };
+      io.to(`mission_${reqId}`).emit('hospital:recommendations-updated', recPayload);
+
+      const desiredHospitalId = selectedHospitalId || (autoAttachBestHospital && recs[0]?.id ? recs[0].id : null);
+      if (desiredHospitalId && String(desiredHospitalId) !== String(req.hospitalId || '')) {
+        await executeHospitalReroute(socket, {
+          reqId,
+          newHospitalId: desiredHospitalId,
+          reason: `On-scene clinical intake match (${req.onSceneTriage.emergencyType || 'Emergency'}, needs: ${(req.onSceneTriage.criticalNeeds || []).join(', ') || 'Standard ER'})`
+        });
+        if (req.assignedHospital) {
+          req.status = 'hospital_accepted';
+          if (req.userSocket) io.to(req.userSocket).emit('hospital-request-response', { ...req, hospitalSocket: req.hospitalSocket });
+          if (req.ambulanceSocket) io.to(req.ambulanceSocket).emit('hospital-request-response', { ...req, hospitalSocket: req.hospitalSocket });
+          io.to(`mission_${reqId}`).emit('connection-confirmed', {
+            reqId,
+            stage: 'HOSPITAL_CONNECTED',
+            hospital: req.assignedHospital,
+            clinicalGuidance,
+            timestamp: Date.now()
+          });
+        }
+      }
+
+      const intakeAck = {
+        reqId,
+        triage: req.onSceneTriage,
+        patientDetails: req.patientDetails,
+        clinicalGuidance,
+        bloodBanks: nearbyBloodBanks,
+        assignedHospital: req.assignedHospital || null,
+        recommendations: recs
+      };
+      socket.emit('onscene-intake:confirmed', intakeAck);
+      io.to(`mission_${reqId}`).emit('onscene-intake:confirmed', intakeAck);
+      syncMissionToDB(reqId);
+    } catch (err) {
+      console.error('[ON-SCENE INTAKE ERROR]', err.message);
+      socket.emit('error-alert', { message: `Intake saved locally, hospital match warning: ${err.message}` });
     }
   });
 
@@ -2833,9 +2976,10 @@ io.on('connection', (socket) => {
       io.to(`mission_${reqId}`).emit('patient-onboard', data);
       console.log(`[CORRIDOR LOCK] Corridor locked for request ${reqId} to hospital ${req.assignedHospital.name}`);
 
-      // Part 6: Start continuous background hospital search after pickup
+      // Part 6: Start continuous background hospital search after pickup (tracked cleanly for cleanup)
       const { startContinuousHospitalSearch } = require('./services/hospitalMatchingAgent');
-      startContinuousHospitalSearch(reqId, io, activeRequests);
+      clearHospitalMatchingInterval(reqId);
+      hospitalMatchingIntervals[reqId] = startContinuousHospitalSearch(reqId, io, activeRequests);
     }
   });
 
@@ -2927,6 +3071,17 @@ io.on('connection', (socket) => {
       req.incidentNotes = req.incidentNotes || [];
 
       io.to(req.userSocket).emit('ambulance-request-response', { ...req, accepted: true });
+      const ambConnPayload = {
+        reqId: req.id,
+        stage: 'AMBULANCE_CONNECTED',
+        unitId: req.unitId,
+        ambulanceName: ambulances[socket.id]?.driverName || ambulances[socket.id]?.name || req.unitId,
+        patientName: req.patientDetails?.name || 'Emergency Patient',
+        clinicalGuidance: req.clinicalGuidance || [],
+        timestamp: Date.now()
+      };
+      io.to(req.userSocket).emit('connection-confirmed', ambConnPayload);
+      socket.emit('connection-confirmed', ambConnPayload);
 
       if (ambulances[socket.id]) {
         ambulances[socket.id].available = false;
@@ -3283,6 +3438,15 @@ io.on('connection', (socket) => {
 
       io.to(req.userSocket).emit('hospital-request-response', { ...req, hospitalSocket: req.hospitalSocket });
       if (req.ambulanceSocket) io.to(req.ambulanceSocket).emit('hospital-request-response', { ...req, hospitalSocket: req.hospitalSocket });
+      const hospConnPayload = {
+        reqId: req.id,
+        stage: 'HOSPITAL_CONNECTED',
+        hospital: req.assignedHospital,
+        waitingList: req.waitingList || [],
+        clinicalGuidance: req.clinicalGuidance || [],
+        timestamp: Date.now()
+      };
+      io.to(`mission_${req.id}`).emit('connection-confirmed', hospConnPayload);
       if (Array.isArray(req.offeredHospitals) && req.offeredHospitals.length > 0) {
         req.offeredHospitals.forEach(hId => {
           io.to(`hospital:${hId}`).emit('hospital-request-taken', { reqId: req.id, acceptedBy: socket.id, primaryHospitalId: primaryHosp.id });

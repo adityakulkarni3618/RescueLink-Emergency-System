@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import ThreeDAmbulanceCorridor from './ThreeDAmbulanceCorridor';
 
 // Helper to check for valid latitude and longitude
 const isValidLatLng = (loc) => {
@@ -23,13 +24,17 @@ export default function LiveRouteMap({
   originMarker,
   destinationMarker,
   junctions = [],
+  incidents = [],
+  hazards = [],
   mode = 'driver',
   theme = 'dark',
   extraAmbulances = {},
   extraHospitals = {},
   routeToPatient = [],
-  routeToHospital = []
+  routeToHospital = [],
+  greenCorridorActive = false
 }) {
+  const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d'
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const ambulanceMarkerRef = useRef(null);
@@ -37,6 +42,8 @@ export default function LiveRouteMap({
   const destinationMarkerRef = useRef(null);
   const routePolylineRef = useRef(null);
   const routeGlowPolylineRef = useRef(null);
+  const extraPolylinesRef = useRef([]);
+  const searchRadiusRef = useRef(null);
   const extraMarkersRef = useRef({});
 
   // 1. Initialize Leaflet Map
@@ -116,7 +123,7 @@ export default function LiveRouteMap({
     const map = mapRef.current;
     if (!map) return;
 
-    // Remove existing polylines
+    // Remove existing polylines & radius ring
     if (routePolylineRef.current) {
       map.removeLayer(routePolylineRef.current);
       routePolylineRef.current = null;
@@ -124,6 +131,44 @@ export default function LiveRouteMap({
     if (routeGlowPolylineRef.current) {
       map.removeLayer(routeGlowPolylineRef.current);
       routeGlowPolylineRef.current = null;
+    }
+    if (searchRadiusRef.current) {
+      map.removeLayer(searchRadiusRef.current);
+      searchRadiusRef.current = null;
+    }
+    extraPolylinesRef.current.forEach(p => { try { map.removeLayer(p); } catch {} });
+    extraPolylinesRef.current = [];
+
+    // 10 km radar circle when User is waiting / scanning around origin
+    if (mode === 'user' && isValidLatLng(originMarker) && !isValidLatLng(destinationMarker)) {
+      const originPos = parseLatLng(originMarker);
+      searchRadiusRef.current = L.circle(originPos, {
+        radius: 10000,
+        color: '#00c8ff',
+        weight: 1.5,
+        opacity: 0.45,
+        fillColor: '#00c8ff',
+        fillOpacity: 0.05,
+        dashArray: '6, 6'
+      }).addTo(map);
+    }
+
+    // Secondary WarRoom / multi-leg routes
+    if (Array.isArray(routeToPatient) && routeToPatient.length >= 2) {
+      const pts = routeToPatient.map(parseLatLng).filter(Boolean);
+      if (pts.length >= 2) {
+        extraPolylinesRef.current.push(
+          L.polyline(pts, { color: '#ffb800', weight: 4, opacity: 0.8, dashArray: '8, 6' }).addTo(map)
+        );
+      }
+    }
+    if (Array.isArray(routeToHospital) && routeToHospital.length >= 2) {
+      const pts = routeToHospital.map(parseLatLng).filter(Boolean);
+      if (pts.length >= 2) {
+        extraPolylinesRef.current.push(
+          L.polyline(pts, { color: '#00ff88', weight: 5, opacity: 0.9 }).addTo(map)
+        );
+      }
     }
 
     let coords = [];
@@ -142,18 +187,21 @@ export default function LiveRouteMap({
 
     if (coords.length >= 2) {
       try {
+        const hasTrafficAlert = Array.isArray(incidents) && incidents.length > 0;
+        const glowColor = greenCorridorActive ? '#00ff88' : (hasTrafficAlert ? '#ffb800' : '#ff3333');
         routeGlowPolylineRef.current = L.polyline(coords, {
-          color: '#ff3333',
-          weight: 10,
-          opacity: 0.35,
+          color: glowColor,
+          weight: greenCorridorActive ? 14 : 10,
+          opacity: greenCorridorActive ? 0.5 : 0.35,
           lineCap: 'round',
           lineJoin: 'round'
         }).addTo(map);
 
         routePolylineRef.current = L.polyline(coords, {
-          color: '#ffffff',
-          weight: 3,
+          color: greenCorridorActive ? '#ecfdf5' : '#ffffff',
+          weight: greenCorridorActive ? 4 : 3,
           opacity: 0.95,
+          dashArray: greenCorridorActive ? '10, 8' : undefined,
           lineCap: 'round',
           lineJoin: 'round'
         }).addTo(map);
@@ -176,7 +224,7 @@ export default function LiveRouteMap({
         map.setView(targetCenter, 14, { animate: true });
       }
     }
-  }, [routeGeometry, ambulancePosition, originMarker, destinationMarker, mode]);
+  }, [routeGeometry, routeToPatient, routeToHospital, ambulancePosition, originMarker, destinationMarker, mode, greenCorridorActive, incidents]);
 
   // 3. Update Markers (Ambulance, Patient, Hospital, Extra Fleet)
   useEffect(() => {
@@ -289,7 +337,52 @@ export default function LiveRouteMap({
         }
       });
     }
-  }, [ambulancePosition, originMarker, destinationMarker, extraAmbulances, extraHospitals]);
+  }, [ambulancePosition, originMarker, destinationMarker, extraAmbulances, extraHospitals, incidents, hazards, junctions, greenCorridorActive]);
+
+  // 4. Render Traffic Incidents, Hazards & Green Corridor Junctions
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    Object.keys(extraMarkersRef.current).forEach(k => {
+      if (k.startsWith('inc_') || k.startsWith('junc_')) {
+        try { map.removeLayer(extraMarkersRef.current[k]); } catch {}
+        delete extraMarkersRef.current[k];
+      }
+    });
+
+    const trafficList = [...(Array.isArray(incidents) ? incidents : []), ...(Array.isArray(hazards) ? hazards : [])];
+    trafficList.forEach((inc, idx) => {
+      const pos = parseLatLng(inc?.location || inc);
+      if (!pos) return;
+      const key = `inc_${inc.id || idx}`;
+      const iconHtml = `<div style="font-size: 20px; filter: drop-shadow(0 0 8px #ffb800);">⚠️</div>`;
+      const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [24, 24], iconAnchor: [12, 12] });
+      const m = L.marker(pos, { icon }).addTo(map);
+      m.bindPopup(`<strong style="color:#d97706;">⚠️ TRAFFIC DELAY</strong><br/>${inc.type || inc.description || 'Congestion reported — routing around if faster'}`);
+      extraMarkersRef.current[key] = m;
+    });
+
+    if (Array.isArray(junctions)) {
+      junctions.forEach((j, idx) => {
+        const pos = parseLatLng(j?.location || j);
+        if (!pos) return;
+        const key = `junc_${j.id || j.junction_id || idx}`;
+        const isGreen = greenCorridorActive || j.corridor_state === 'PREEMPT_ACTIVE' || j.preemption_active;
+        const iconHtml = `<div style="width:14px;height:14px;border-radius:50%;background:${isGreen ? '#00ff88' : '#ffb800'};border:2px solid #fff;box-shadow:0 0 10px ${isGreen ? '#00ff88' : '#ffb800'};"></div>`;
+        const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [16, 16], iconAnchor: [8, 8] });
+        const m = L.marker(pos, { icon }).addTo(map);
+        m.bindPopup(`<strong>🚦 ${j.name || `Corridor Signal ${idx + 1}`}</strong><br/>Status: ${isGreen ? 'GREEN PREEMPTED' : 'MONITORING'}`);
+        extraMarkersRef.current[key] = m;
+      });
+    }
+  }, [incidents, hazards, junctions, greenCorridorActive]);
+
+  useEffect(() => {
+    if (viewMode === '2d' && mapRef.current) {
+      setTimeout(() => { try { mapRef.current.invalidateSize(); } catch {} }, 100);
+    }
+  }, [viewMode]);
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: '350px', background: '#050d1a' }}>
@@ -302,7 +395,66 @@ export default function LiveRouteMap({
         .light-map-tiles {
           filter: none !important;
         }
+        .rl-map-toggle-btn {
+          min-height: 28px !important;
+          height: 28px !important;
+          padding: 4px 10px !important;
+          border: none !important;
+          box-shadow: none !important;
+          border-radius: 0 !important;
+          font-size: 9px !important;
+          line-height: 1 !important;
+          transform: none !important;
+        }
+        .rl-map-toggle-btn.is-active-2d {
+          background: #00c8ff !important;
+          color: #020617 !important;
+        }
+        .rl-map-toggle-btn.is-active-3d {
+          background: #00ff88 !important;
+          color: #020617 !important;
+        }
+        .rl-map-toggle-btn.is-inactive {
+          background: transparent !important;
+          color: #93c5fd !important;
+        }
       `}</style>
+
+      {/* Top-Right 2D / 3D Corridor View Switcher (positioned below search bar in User view) */}
+      <div style={{
+        position: 'absolute', top: mode === 'user' ? 68 : 12, right: 12, zIndex: 1100,
+        display: 'flex', gap: 6, alignItems: 'center'
+      }}>
+        {greenCorridorActive && (
+          <div style={{
+            padding: '5px 10px', borderRadius: 6, background: 'rgba(0,255,136,0.2)',
+            border: '1px solid #00ff88', color: '#00ff88', fontFamily: "'Orbitron'",
+            fontSize: 9, fontWeight: 'bold', boxShadow: '0 0 14px rgba(0,255,136,0.35)'
+          }}>
+            🚦 GREEN CORRIDOR ACTIVE
+          </div>
+        )}
+        <div style={{
+          display: 'flex', background: 'rgba(2,8,24,0.92)', border: '1px solid rgba(0,200,255,0.45)',
+          borderRadius: 6, overflow: 'hidden', boxShadow: '0 4px 16px rgba(0,0,0,0.4)'
+        }}>
+          <button
+            type="button"
+            className={`rl-map-toggle-btn ${viewMode === '2d' ? 'is-active-2d' : 'is-inactive'}`}
+            onClick={() => setViewMode('2d')}
+          >
+            🗺️ 2D MAP
+          </button>
+          <button
+            type="button"
+            className={`rl-map-toggle-btn ${viewMode === '3d' ? 'is-active-3d' : 'is-inactive'}`}
+            onClick={() => setViewMode('3d')}
+          >
+            🧊 3D ROAD TWIN
+          </button>
+        </div>
+      </div>
+
       <div 
         ref={mapContainerRef} 
         style={{ 
@@ -310,24 +462,46 @@ export default function LiveRouteMap({
           height: '100%', 
           position: 'absolute', 
           top: 0, 
-          bottom: 0 
+          bottom: 0,
+          visibility: viewMode === '2d' ? 'visible' : 'hidden'
         }} 
       />
-      {mode === 'corridor' && (
+
+      {viewMode === '3d' && (
+        <div style={{ position: 'absolute', inset: 0, zIndex: 900 }}>
+          <ThreeDAmbulanceCorridor
+            routeGeometry={routeGeometry}
+            routeToPatient={routeToPatient}
+            routeToHospital={routeToHospital}
+            ambulancePosition={ambulancePosition}
+            originMarker={originMarker}
+            destinationMarker={destinationMarker}
+            junctions={junctions}
+            incidents={incidents}
+            extraAmbulances={extraAmbulances}
+            extraHospitals={extraHospitals}
+            greenCorridorActive={greenCorridorActive}
+            theme={theme}
+            mode={mode}
+          />
+        </div>
+      )}
+
+      {(mode === 'corridor' || greenCorridorActive) && viewMode === '2d' && (
         <div style={{
           position: 'absolute',
           bottom: 8,
           left: 8,
           background: 'rgba(5, 15, 35, 0.85)',
-          border: '1px solid rgba(0, 200, 255, 0.25)',
+          border: `1px solid ${greenCorridorActive ? '#00ff88' : 'rgba(0, 200, 255, 0.25)'}`,
           borderRadius: 4,
           padding: '3px 8px',
           fontSize: '9px',
-          color: '#00c8ff',
+          color: greenCorridorActive ? '#00ff88' : '#00c8ff',
           fontFamily: 'monospace',
           zIndex: 1000
         }}>
-          ℹ️ AI corridor signal integration active.
+          {greenCorridorActive ? '🚦 Live Green Corridor Signal Preemption synchronized across all units.' : 'ℹ️ AI corridor signal integration active.'}
         </div>
       )}
     </div>

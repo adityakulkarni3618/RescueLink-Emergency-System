@@ -691,8 +691,10 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
                 extraAmbulances={ambulances}
                 extraHospitals={hospitals}
                 hazards={hazards}
+                incidents={liveIncidents}
                 routeToPatient={routeToPatient}
                 routeToHospital={routeToHospital}
+                greenCorridorActive={(liveIncidents || []).some(m => m.greenCorridorActive || m.status === 'en_route_to_hospital')}
                 mode="warroom"
                 theme="dark"
               />

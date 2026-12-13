@@ -174,8 +174,11 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           chronicConditions: profile.chronic_conditions || prev.chronicConditions,
           abhaNumber: profile.abha_number || prev.abhaNumber,
           emergencyContactName: profile.emergency_contact_name || '',
+          emergencyContactRelationship: profile.emergency_contact_relationship || '',
           emergencyContactPhone: profile.emergency_contact_phone || prev.emergencyContactPhone,
           insuranceProvider: profile.insurance_provider || '',
+          policyNumber: profile.policy_number || '',
+          groupNumber: profile.group_number || '',
           dob: profile.dob || '',
           gender: profile.gender || '',
           isGuest: false
@@ -183,6 +186,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       })
       .catch(() => {});
   }, []);
+  const [connectionBanner, setConnectionBanner] = useState(null);
+  const [clinicalGuidance, setClinicalGuidance] = useState([]);
+  const [bloodBanks, setBloodBanks] = useState([]);
   const [locationHistory, setLocationHistory] = useState([]);
   const [routePath, setRoutePath] = useState(null);
   const [assignedHospitalId, setAssignedHospitalId] = useState(null);
@@ -281,6 +287,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
   const [erasureReason, setErasureReason] = useState('');
   const [consentGranted, setConsentGranted] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showAccountSettings, setShowAccountSettings] = useState(false);
   const [sosConfirmData, setSosConfirmData] = useState(null); // { phone } — pending SOS confirm
   const [abortConfirm, setAbortConfirm] = useState(false); // pending abort confirm
@@ -815,6 +822,11 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             setRequestStatus('accepted');
             setAssignedAmbulanceId(req.ambulanceSocket);
             if (req.routePath) setRoutePath(req.routePath.map(pos => [pos.lat, pos.lng]));
+            setConnectionBanner({
+              stage: 'AMBULANCE_CONNECTED',
+              title: `AMBULANCE UNIT ${req.unitId || 'EMS'} CONNECTED`,
+              detail: '2-Way Audio/Video link active • Checking nearest available hospitals within 20 km.'
+            });
         }
         playAlertBeep();
       } else {
@@ -942,6 +954,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           setDispatchStatusMsg('');
           setEtaSeconds(null);
           setSosMode(false);
+          setConnectionBanner(null);
+          setClinicalGuidance([]);
+          setBloodBanks([]);
           localStorage.removeItem('user_currentReqId');
           localStorage.removeItem('user_assignedAmbulanceId');
       }
@@ -951,6 +966,55 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       if (req.status === 'hospital_accepted' && req.assignedHospital) {
         setAssignedHospitalInfo(req.assignedHospital);
         if (req.assignedHospital?.id) setAssignedHospitalId(req.assignedHospital.id);
+        setConnectionBanner({
+          stage: 'HOSPITAL_CONNECTED',
+          title: `HOSPITAL CONNECTED: ${req.assignedHospital.name}`,
+          detail: 'Receiving trauma bay notified • Continuous patient telemetry & 2-way Telemedicine link active.'
+        });
+      }
+    });
+
+    socket.on('connection-confirmed', (data) => {
+      if (!data) return;
+      if (data.stage === 'AMBULANCE_CONNECTED') {
+        setConnectionBanner({
+          stage: 'AMBULANCE_CONNECTED',
+          title: `AMBULANCE CONNECTED (${data.unitId || 'EMS UNIT'})`,
+          detail: `${data.ambulanceName || 'Paramedic Team'} en route to you • 2-Way Voice/Video ready.`
+        });
+      } else if (data.stage === 'HOSPITAL_CONNECTED' && data.hospital) {
+        setAssignedHospitalInfo(data.hospital);
+        if (data.hospital.id) setAssignedHospitalId(data.hospital.id);
+        setConnectionBanner({
+          stage: 'HOSPITAL_CONNECTED',
+          title: `HOSPITAL CONNECTED: ${data.hospital.name}`,
+          detail: 'Hospital connected & continuously receiving patient vitals, blood type, and family/insurance packet.'
+        });
+      }
+      if (Array.isArray(data.clinicalGuidance)) {
+        setClinicalGuidance(data.clinicalGuidance);
+      }
+      playAlertBeep();
+    });
+
+    socket.on('clinical-guidance-update', (data) => {
+      if (!data) return;
+      if (Array.isArray(data.guidance)) setClinicalGuidance(data.guidance);
+      if (Array.isArray(data.bloodBanks)) setBloodBanks(data.bloodBanks);
+    });
+
+    socket.on('onscene-intake:confirmed', (data) => {
+      if (!data) return;
+      if (Array.isArray(data.clinicalGuidance)) setClinicalGuidance(data.clinicalGuidance);
+      if (Array.isArray(data.bloodBanks)) setBloodBanks(data.bloodBanks);
+      if (data.assignedHospital) {
+        setAssignedHospitalInfo(data.assignedHospital);
+        if (data.assignedHospital.id) setAssignedHospitalId(data.assignedHospital.id);
+        setConnectionBanner({
+          stage: 'HOSPITAL_CONNECTED',
+          title: `TRIAGE MATCHED HOSPITAL: ${data.assignedHospital.name}`,
+          detail: 'Paramedic on-scene intake synced continuously with hospital ER & blood bank.'
+        });
       }
     });
 
@@ -996,6 +1060,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       socket.off('mission-completed');
       socket.off('hospital-request-response');
       socket.off('green-corridor-status');
+      socket.off('connection-confirmed');
+      socket.off('clinical-guidance-update');
+      socket.off('onscene-intake:confirmed');
       socket.off('warroom-direct-message');
     };
   }, [socket, connected, userId, userLocation, currentReqId, assignedAmbulanceId, ambulances]);
@@ -1239,14 +1306,30 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         .sidebar-container::-webkit-scrollbar-thumb { background: rgba(0,200,255,0.3); border-radius: 3px; }
         .sidebar-container::-webkit-scrollbar-thumb:hover { background: rgba(0,200,255,0.6); }
 
-        /* ══ MOBILE DASHBOARD OVERRIDES (≤768px) ══ */
-        .ud-mobile-menu-btn { display: none; }
+        /* ══ MOBILE & DESKTOP QUICK MENU OVERRIDES ══ */
+        .ud-mobile-menu-btn {
+          display: inline-flex !important;
+          min-height: 32px !important;
+          height: 32px !important;
+          padding: 0 10px !important;
+        }
         .ud-desktop-status { display: flex; }
+        .ud-mobile-dropdown {
+          position: absolute; top: 58px; right: 16px; width: 270px; z-index: 9999;
+          background: rgba(5,15,40,0.98); border: 1px solid rgba(0,200,255,0.35);
+          border-radius: 10px; box-shadow: 0 12px 36px rgba(0,0,0,0.65);
+          padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+          backdrop-filter: blur(12px);
+        }
+        .ud-dropdown-action-btn {
+          width: 100%; justify-content: flex-start !important;
+          min-height: 32px !important; padding: 6px 10px !important;
+          font-size: 10px !important;
+        }
         @media (max-width: 768px) {
           /* Header */
           .header-container { padding: 10px 14px !important; flex-wrap: nowrap !important; }
           .ud-desktop-status { display: none !important; }
-          .ud-mobile-menu-btn { display: flex !important; }
           .desktop-header-spacer { display: none !important; }
           /* Sidebar becomes full-height scroll */
           .sidebar-container {
@@ -1262,16 +1345,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           .map-view-container { flex: none !important; height: 55vh !important; width: 100% !important; }
           /* Feature grid always 2 cols */
           .feature-grid { grid-template-columns: 1fr 1fr !important; gap: 10px !important; }
-          /* Mobile dropdown menu */
-          .ud-mobile-dropdown {
-            position: absolute; top: 56px; left: 0; right: 0; z-index: 9999;
-            background: rgba(5,15,40,0.98); border-bottom: 1px solid rgba(0,200,255,0.25);
-            padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
-            backdrop-filter: blur(12px);
-          }
+          .ud-mobile-dropdown { left: 12px; right: 12px; width: auto; }
         }
         @media (min-width: 769px) {
-          .ud-mobile-dropdown { display: none !important; }
           .feature-grid { grid-template-columns: 1fr 1fr 1fr !important; }
         }
       `}</style>
@@ -1323,38 +1399,57 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           </button>
         </div>
 
-        {/* Mobile: Hamburger ☰ button */}
+        {/* Quick Menu / Sidebar & Status Drawer (works cleanly on Desktop + Mobile) */}
         <button
-          className="ud-mobile-menu-btn"
+          type="button"
+          className="ud-mobile-menu-btn rl-btn-secondary"
           onClick={() => setMobileMenuOpen(o => !o)}
-          style={{ background: mobileMenuOpen ? 'rgba(0,200,255,0.15)' : 'rgba(0,200,255,0.07)', border: '1px solid rgba(0,200,255,0.35)', borderRadius: 8, color: '#00c8ff', padding: '7px 12px', fontSize: 18, cursor: 'pointer', flexShrink: 0, lineHeight: 1 }}
-          aria-label="Toggle mobile menu"
+          aria-label="Toggle quick menu"
+          title="Toggle Quick Menu & Sidebar"
         >
           {mobileMenuOpen ? '✕' : '☰'}
         </button>
 
-        {/* Mobile dropdown panel */}
+        {/* Quick Menu Dropdown Panel */}
         {mobileMenuOpen && (
-          <div className="ud-mobile-dropdown" onClick={() => setMobileMenuOpen(false)}>
-            {/* Connection status */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="ud-mobile-dropdown">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 8, borderBottom: '1px solid rgba(0,200,255,0.18)' }}>
               <div style={{ width: 8, height: 8, borderRadius: '50%', background: socket?.connected ? '#00ff88' : '#ff4444', boxShadow: socket?.connected ? '0 0 8px #00ff88' : '0 0 6px #ff4444' }} />
-              <span style={{ fontSize: 11, color: '#00ff88', fontFamily: "'Orbitron'" }}>GATEWAY: {socket?.connected ? 'ACTIVE' : 'OFFLINE'}</span>
-              <div style={{ marginLeft: 'auto', padding: '3px 10px', background: 'rgba(0,255,136,0.1)', color: '#00ff88', borderRadius: 12, fontSize: 10, border: '1px solid rgba(0,255,136,0.3)', fontFamily: "'Orbitron'" }}>
+              <span style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'" }}>GATEWAY: {socket?.connected ? 'ACTIVE' : 'OFFLINE'}</span>
+              <div style={{ marginLeft: 'auto', padding: '2px 8px', background: 'rgba(0,255,136,0.1)', color: '#00ff88', borderRadius: 10, fontSize: 9, border: '1px solid rgba(0,255,136,0.3)', fontFamily: "'Orbitron'" }}>
                 {requestStatus.toUpperCase()}
               </div>
             </div>
             {currentReqId && (
-              <div style={{ fontSize: 10, color: 'rgba(0,200,255,0.7)', fontFamily: "'Share Tech Mono'" }}>
+              <div style={{ fontSize: 10, color: 'rgba(0,200,255,0.8)', fontFamily: "'Share Tech Mono'" }}>
                 MISSION: {currentReqId.replace(/-/g,'').slice(-8).toUpperCase()}
               </div>
             )}
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { setSidebarOpen(s => !s); setMobileMenuOpen(false); }}>
+              {sidebarOpen ? '◀ HIDE EMERGENCY SIDEBAR (FULL MAP)' : '▶ SHOW EMERGENCY SIDEBAR'}
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('health-portal'); setMobileMenuOpen(false); }}>
+              🧍 MY HEALTH PORTAL &amp; PROFILE
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('ai-copilot'); setMobileMenuOpen(false); }}>
+              🧠 AI SYMPTOM COPILOT
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('blood-network'); setMobileMenuOpen(false); }}>
+              🩸 NEARBY BLOOD BANKS
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('cpr'); setMobileMenuOpen(false); }}>
+              ❤️ STEP-BY-STEP CPR GUIDE
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('account-settings'); setMobileMenuOpen(false); }}>
+              ⚙️ ACCOUNT SETTINGS &amp; 2FA
+            </button>
           </div>
         )}
       </div>
 
       <div className="main-content-layout" style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         {/* Sidebar */}
+        {sidebarOpen && (
         <div className="sidebar-container" style={{ width: 380, background: 'rgba(3,10,28,0.95)', borderRight: '1px solid rgba(0,200,255,0.1)', display: 'flex', flexDirection: 'column', padding: '24px 24px 80px', overflowY: 'auto' }}>
           
           {/* === PATIENT PROFILE SUMMARY BANNER === */}
@@ -1930,9 +2025,110 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             </div>
           </div>
 
-           {requestStatus !== 'idle' && assignedAmbulanceId && (
-             <div style={{ marginTop: 20 }}>
-                <div style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'", marginBottom: 8, textAlign: 'center' }}>🚑 PARAMEDIC CONNECTION LIVE</div>
+          {requestStatus !== 'idle' && connectionBanner && (
+            <div style={{
+              marginTop: 14,
+              padding: '10px 12px',
+              borderRadius: 8,
+              background: connectionBanner.stage === 'HOSPITAL_CONNECTED' ? 'rgba(0,200,255,0.12)' : 'rgba(0,255,136,0.12)',
+              border: `1px solid ${connectionBanner.stage === 'HOSPITAL_CONNECTED' ? '#00c8ff' : '#00ff88'}`,
+              boxShadow: '0 0 18px rgba(0,255,136,0.12)'
+            }}>
+              <div style={{ fontFamily: "'Orbitron'", fontSize: 10, fontWeight: 'bold', color: connectionBanner.stage === 'HOSPITAL_CONNECTED' ? '#00c8ff' : '#00ff88' }}>
+                ✅ {connectionBanner.title}
+              </div>
+              <div style={{ fontSize: 11, color: '#e0f7fc', marginTop: 4, lineHeight: 1.4 }}>
+                {connectionBanner.detail}
+              </div>
+            </div>
+          )}
+
+          {requestStatus !== 'idle' && clinicalGuidance.length > 0 && (
+            <div style={{
+              marginTop: 12,
+              padding: '10px 12px',
+              borderRadius: 8,
+              background: 'rgba(255,184,0,0.08)',
+              border: '1px solid rgba(255,184,0,0.3)'
+            }}>
+              <div style={{ fontFamily: "'Orbitron'", fontSize: 10, fontWeight: 'bold', color: '#ffb800', marginBottom: 6 }}>
+                🩺 LIVE CARE & BLOOD / INSURANCE GUIDANCE
+              </div>
+              {clinicalGuidance.slice(0, 4).map((tip, idx) => (
+                <div key={idx} style={{ fontSize: 11, color: '#ffe8a3', marginBottom: 4, lineHeight: 1.35 }}>
+                  • {tip}
+                </div>
+              ))}
+              {bloodBanks.length > 0 && (
+                <div style={{ fontSize: 10, color: '#ff8a8a', marginTop: 4 }}>
+                  🩸 Nearest blood bank checked: {bloodBanks[0]?.name || `${bloodBanks.length} bank(s) nearby`}
+                </div>
+              )}
+            </div>
+          )}
+
+          {requestStatus !== 'idle' && currentReqId && (
+            <div style={{
+              marginTop: 12,
+              padding: '10px 12px',
+              borderRadius: 8,
+              background: 'rgba(0,200,255,0.05)',
+              border: '1px solid rgba(0,200,255,0.2)'
+            }}>
+              <div style={{ fontFamily: "'Orbitron'", fontSize: 9, color: '#00c8ff', marginBottom: 6 }}>
+                👨‍👩‍👧 SHARE FAMILY CONTACT, BLOOD GROUP & INSURANCE WITH HOSPITAL
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 6 }}>
+                <input
+                  value={patientData.bloodGroup || ''}
+                  onChange={e => setPatientData(prev => ({ ...prev, bloodGroup: e.target.value }))}
+                  placeholder="Blood (e.g. O+)"
+                  style={{ padding: '6px 8px', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(0,200,255,0.2)', borderRadius: 4, color: '#fff', fontSize: 11 }}
+                />
+                <input
+                  value={patientData.emergencyContactPhone || ''}
+                  onChange={e => setPatientData(prev => ({ ...prev, emergencyContactPhone: e.target.value }))}
+                  placeholder="Family Phone"
+                  style={{ padding: '6px 8px', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(0,200,255,0.2)', borderRadius: 4, color: '#fff', fontSize: 11 }}
+                />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 6 }}>
+                <input
+                  value={patientData.insuranceProvider || ''}
+                  onChange={e => setPatientData(prev => ({ ...prev, insuranceProvider: e.target.value }))}
+                  placeholder="Insurance / ABHA"
+                  style={{ padding: '6px 8px', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(0,200,255,0.2)', borderRadius: 4, color: '#fff', fontSize: 11 }}
+                />
+                <input
+                  value={patientData.policyNumber || ''}
+                  onChange={e => setPatientData(prev => ({ ...prev, policyNumber: e.target.value }))}
+                  placeholder="Policy # (Optional)"
+                  style={{ padding: '6px 8px', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(0,200,255,0.2)', borderRadius: 4, color: '#fff', fontSize: 11 }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (socket && currentReqId) {
+                    socket.emit('patient-data', { reqId: currentReqId, ...patientData });
+                    showAlert('✅ Patient Blood / Family Contact / Insurance synced to Ambulance & Hospital!');
+                  }
+                }}
+                style={{
+                  width: '100%', padding: '6px 10px', background: 'rgba(0,255,136,0.16)', border: '1px solid #00ff88',
+                  borderRadius: 5, color: '#00ff88', fontFamily: "'Orbitron'", fontSize: 9, fontWeight: 'bold', cursor: 'pointer'
+                }}
+              >
+                🔄 SYNC DETAILS TO AMBULANCE & HOSPITAL
+              </button>
+            </div>
+          )}
+
+           {requestStatus !== 'idle' && currentReqId && (
+             <div style={{ marginTop: 14 }}>
+                <div style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'", marginBottom: 8, textAlign: 'center' }}>
+                  {assignedAmbulanceId ? '🚑 CONTINUOUS 2-WAY AUDIO / VIDEO LINK LIVE' : '📡 TELEMEDICINE LINK READY (CONNECTS ON ACCEPTANCE)'}
+                </div>
                 <VideoCall 
                   socket={socket} 
                   role="user" 
@@ -1953,6 +2149,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             </div>
           )}
         </div>
+        )}
 
         {/* Map View */}
         <div className="map-view-container" style={{ flex: 1, position: 'relative' }}>

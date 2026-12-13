@@ -4278,6 +4278,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
                           originMarker={incidentLocation}
                           destinationMarker={(authHospital?.lat && authHospital?.lng && !isNaN(parseFloat(authHospital.lat))) ? { lat: parseFloat(authHospital.lat), lng: parseFloat(authHospital.lng) } : (hospitalGps || activeHospital?.pos)}
                           junctions={[]}
+                          greenCorridorActive={greenCorridorActive}
                           mode="hospital"
                         />
                       </div>

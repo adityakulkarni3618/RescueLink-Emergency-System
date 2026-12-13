@@ -4,18 +4,31 @@ import axios from 'axios';
 import { API_BASE_URL } from '../config/api';
 
 /**
- * Premium WebRTC Telemedicine Component utilizing Daily.co SDK.
- * Supports User, Paramedic, Hospital, and Admin roles.
+ * Clinical Telemedicine Component: Daily.co SDK with Native WebRTC P2P Audio/Video
+ * and inline Jitsi Meet fallback so 2-way calling works reliably for registered & guest SOS missions.
  */
+const ICE_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
+};
+
 const VideoCall = ({ socket, role, missionId: reqId }) => {
 
   const [inCall, setInCall] = useState(false);
   const [calling, setCalling] = useState(false);
   const [incomingUrl, setIncomingUrl] = useState(null);
+  const [incomingOfferSdp, setIncomingOfferSdp] = useState(null);
   const [callerRole, setCallerRole] = useState('');
   const [jitsiUrl, setJitsiUrl] = useState(null);
+  const [webrtcMode, setWebrtcMode] = useState('idle'); // 'idle' | 'daily' | 'p2p' | 'jitsi'
+  const [mediaMode, setMediaMode] = useState('video'); // 'video' | 'audio'
+  const [micMuted, setMicMuted] = useState(false);
+  const [camOff, setCamOff] = useState(false);
+  const [callStatusNote, setCallStatusNote] = useState('');
   const [vitals, setVitals] = useState(null);
-  
+
   // Peer state
   const [peers, setPeers] = useState({
     userSocket: null,
@@ -27,6 +40,11 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
   const containerRef = useRef(null);
   const callFrameRef = useRef(null);
   const targetSocketIdRef = useRef(null);
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const pendingIceRef = useRef([]);
 
   // Poll for peer socket updates
   useEffect(() => {
@@ -67,84 +85,282 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
     };
   }, [socket, reqId]);
 
-  // WebRTC socket signaling listners
+  const cleanupP2P = () => {
+    if (pcRef.current) {
+      try { pcRef.current.close(); } catch {}
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      try {
+        localStreamRef.current.getTracks().forEach(t => t.stop());
+      } catch {}
+      localStreamRef.current = null;
+    }
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    pendingIceRef.current = [];
+  };
+
+  const acquireLocalMedia = async (mode) => {
+    if (!navigator?.mediaDevices?.getUserMedia) return null;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: mode === 'video' ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 360 } } : false
+      });
+      return stream;
+    } catch {
+      if (mode === 'video') {
+        try {
+          return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
+  };
+
+  const createPeerConnection = (targetSid, mode) => {
+    cleanupP2P();
+    const pc = new RTCPeerConnection(ICE_CONFIG);
+    pcRef.current = pc;
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socket) {
+        socket.emit('webrtc-ice-candidate', {
+          reqId,
+          candidate: event.candidate,
+          targetSocketId: targetSid
+        });
+      }
+    };
+
+    pc.ontrack = (event) => {
+      if (remoteVideoRef.current && event.streams && event.streams[0]) {
+        remoteVideoRef.current.srcObject = event.streams[0];
+        setInCall(true);
+        setCalling(false);
+        setCallStatusNote(`LIVE P2P ${mode === 'audio' ? 'AUDIO' : 'VIDEO'}`);
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        setInCall(true);
+        setCalling(false);
+        setCallStatusNote(`LIVE P2P ${mode === 'audio' ? 'AUDIO' : 'VIDEO'}`);
+      }
+    };
+
+    return pc;
+  };
+
+  // WebRTC socket signaling listeners (Daily.co + Native P2P Audio/Video + Jitsi inline fallback)
   useEffect(() => {
     if (!socket || !reqId) return;
 
     const handleOffer = (data) => {
       if (data.reqId !== reqId) return;
-      if (data.offer && data.offer.roomUrl) {
-        console.log('[DAILY.CO] Incoming call offer with room URL:', data.offer.roomUrl);
-        setIncomingUrl(data.offer.roomUrl);
-        setCallerRole(data.fromRole || 'Emergency Peer');
+      targetSocketIdRef.current = data.fromSocketId;
+      setCallerRole(data.fromRole || 'Emergency Peer');
+      if (data.offer && data.offer.sdp) {
+        setIncomingOfferSdp(data.offer);
+        setMediaMode(data.offer.mediaMode || 'video');
+        setIncomingUrl(null);
         setCalling(true);
-        targetSocketIdRef.current = data.fromSocketId;
+        setCallStatusNote(`INCOMING ${(data.offer.mediaMode || 'video').toUpperCase()} CALL`);
+      } else if (data.offer && data.offer.roomUrl) {
+        setIncomingUrl(data.offer.roomUrl);
+        setIncomingOfferSdp(null);
+        setCalling(true);
+        setCallStatusNote('INCOMING SECURE ROOM CALL');
+      }
+    };
+
+    const handleAnswer = async (data) => {
+      if (data.reqId !== reqId || !data.answer?.sdp || !pcRef.current) return;
+      try {
+        await pcRef.current.setRemoteDescription(new RTCSessionDescription(data.answer));
+        for (const ice of pendingIceRef.current) {
+          try { await pcRef.current.addIceCandidate(new RTCIceCandidate(ice)); } catch {}
+        }
+        pendingIceRef.current = [];
+        setInCall(true);
+        setCalling(false);
+      } catch (err) {
+        console.warn('[WEBRTC ANSWER ERROR]', err.message);
+      }
+    };
+
+    const handleIce = async (data) => {
+      if (data.reqId !== reqId || !data.candidate) return;
+      if (pcRef.current && pcRef.current.remoteDescription) {
+        try { await pcRef.current.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
+      } else {
+        pendingIceRef.current.push(data.candidate);
       }
     };
 
     const handleHangup = (data) => {
       if (data.reqId === reqId) {
-        console.log('[DAILY.CO] Hangup received');
         leaveCall();
       }
     };
 
     socket.on('webrtc-offer', handleOffer);
+    socket.on('webrtc-answer', handleAnswer);
+    socket.on('webrtc-ice-candidate', handleIce);
     socket.on('webrtc-hangup', handleHangup);
 
     return () => {
       socket.off('webrtc-offer', handleOffer);
+      socket.off('webrtc-answer', handleAnswer);
+      socket.off('webrtc-ice-candidate', handleIce);
       socket.off('webrtc-hangup', handleHangup);
+      cleanupP2P();
       if (callFrameRef.current) {
-        callFrameRef.current.destroy();
+        try { callFrameRef.current.destroy(); } catch {}
       }
     };
   }, [socket, reqId]);
 
-  const startCall = async (targetSocketId, label) => {
+  const startNativeP2PCall = async (targetSocketId, preferredMode) => {
+    if (typeof RTCPeerConnection === 'undefined') {
+      const fallbackUrl = `https://meet.jit.si/RescueLink-${reqId}`;
+      setJitsiUrl(fallbackUrl);
+      setWebrtcMode('jitsi');
+      setInCall(true);
+      setCalling(false);
+      socket.emit('webrtc-offer', { reqId, offer: { roomUrl: fallbackUrl }, targetSocketId, fromRole: role.toUpperCase() });
+      return;
+    }
+
+    setWebrtcMode('p2p');
+    setCallStatusNote(`CONNECTING P2P ${preferredMode.toUpperCase()}...`);
+    const stream = await acquireLocalMedia(preferredMode);
+    localStreamRef.current = stream;
+    if (localVideoRef.current && stream) {
+      localVideoRef.current.srcObject = stream;
+    }
+
+    const pc = createPeerConnection(targetSocketId, preferredMode);
+    if (stream) {
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+    } else {
+      try {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+        if (preferredMode === 'video') pc.addTransceiver('video', { direction: 'recvonly' });
+      } catch {}
+    }
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    setInCall(true);
+    setCalling(false);
+    setCallStatusNote(stream ? `LIVE P2P ${preferredMode.toUpperCase()} CONNECTED` : 'LIVE P2P RECEIVE-ONLY (NO MIC/CAM DETECTED)');
+
+    socket.emit('webrtc-offer', {
+      reqId,
+      offer: { type: offer.type, sdp: offer.sdp, mediaMode: preferredMode },
+      targetSocketId,
+      fromRole: role.toUpperCase()
+    });
+  };
+
+  const startCall = async (targetSocketId, label, forcedMode = null) => {
     if (!targetSocketId) return;
+    const modeToUse = forcedMode || mediaMode;
     targetSocketIdRef.current = targetSocketId;
     setCalling(true);
+    setCallStatusNote(`DIALING ${label}...`);
 
     try {
-      const token = sessionStorage.getItem('rescuelink_token') || sessionStorage.getItem('rescuelink_token') || '';
-      const res = await axios.post(`${API_BASE_URL}/api/video/create-room`, { reqId }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const token = sessionStorage.getItem('rescuelink_token') || '';
+      if (token && modeToUse === 'video') {
+        try {
+          const res = await axios.post(`${API_BASE_URL}/api/video/create-room`, { reqId }, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          const { url, status } = res.data || {};
+          if (url && status === 'LIVE' && !url.includes('jit.si')) {
+            joinDailyRoom(url);
+            socket.emit('webrtc-offer', {
+              reqId,
+              offer: { roomUrl: url },
+              targetSocketId,
+              fromRole: role.toUpperCase()
+            });
+            return;
+          }
+        } catch {
+          // Daily unavailable / strict pilot without key -> seamlessly fall through to built-in P2P WebRTC
+        }
+      }
 
-      const { url } = res.data;
-      if (!url) throw new Error("No room URL received from server");
-
-      console.log('[DAILY.CO] Created room, joining:', url);
-      joinDailyRoom(url);
-
-      // Notify remote peer using backward-compatible signaling payload
-      socket.emit('webrtc-offer', { 
-        reqId, 
-        offer: { roomUrl: url }, 
-        targetSocketId: targetSocketId,
-        fromRole: role.toUpperCase()
-      });
+      await startNativeP2PCall(targetSocketId, modeToUse);
     } catch (err) {
-      console.error('[DAILY.CO] Start call failed:', err.message);
+      console.warn('[TELEMEDICINE FALLBACK]', err.message);
+      const fallbackUrl = `https://meet.jit.si/RescueLink-${reqId}`;
+      setJitsiUrl(fallbackUrl);
+      setWebrtcMode('jitsi');
+      setInCall(true);
       setCalling(false);
-      alert('Failed to start call: Please ensure the recipient is currently online.');
+      socket.emit('webrtc-offer', { reqId, offer: { roomUrl: fallbackUrl }, targetSocketId, fromRole: role.toUpperCase() });
     }
   };
 
-  const acceptCall = () => {
+  const acceptCall = async () => {
+    if (incomingOfferSdp) {
+      try {
+        const modeToUse = incomingOfferSdp.mediaMode || mediaMode;
+        const targetSid = targetSocketIdRef.current;
+        setWebrtcMode('p2p');
+        const stream = await acquireLocalMedia(modeToUse);
+        localStreamRef.current = stream;
+        if (localVideoRef.current && stream) {
+          localVideoRef.current.srcObject = stream;
+        }
+        const pc = createPeerConnection(targetSid, modeToUse);
+        if (stream) {
+          stream.getTracks().forEach(track => pc.addTrack(track, stream));
+        }
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: incomingOfferSdp.type || 'offer', sdp: incomingOfferSdp.sdp }));
+        for (const ice of pendingIceRef.current) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(ice)); } catch {}
+        }
+        pendingIceRef.current = [];
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit('webrtc-answer', {
+          reqId,
+          answer: { type: answer.type, sdp: answer.sdp },
+          targetSocketId: targetSid
+        });
+        setIncomingOfferSdp(null);
+        setInCall(true);
+        setCalling(false);
+        setCallStatusNote(`LIVE P2P ${modeToUse.toUpperCase()} CONNECTED`);
+      } catch (err) {
+        console.warn('[P2P ACCEPT FALLBACK]', err.message);
+      }
+      return;
+    }
     if (!incomingUrl) return;
     joinDailyRoom(incomingUrl);
   };
 
   const joinDailyRoom = (url) => {
     if (url.includes('jit.si') || url.includes('meet.jit.si')) {
-      window.open(url, '_blank', 'width=1000,height=700,scrollbars=yes,resizable=yes');
+      setJitsiUrl(url);
+      setWebrtcMode('jitsi');
       setInCall(true);
       setCalling(false);
+      setCallStatusNote('SECURE INLINE VIDEO ROOM');
       return;
     }
     setJitsiUrl(null);
+    setWebrtcMode('daily');
     if (callFrameRef.current) {
       callFrameRef.current.destroy();
     }
@@ -171,6 +387,7 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
       setInCall(false);
       setCalling(false);
       setIncomingUrl(null);
+      setWebrtcMode('idle');
     });
 
     frame.join({ url });
@@ -178,14 +395,35 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
 
   const leaveCall = () => {
     if (callFrameRef.current) {
-      callFrameRef.current.leave();
-      callFrameRef.current.destroy();
+      try { callFrameRef.current.leave(); callFrameRef.current.destroy(); } catch {}
       callFrameRef.current = null;
     }
+    cleanupP2P();
     setJitsiUrl(null);
+    setWebrtcMode('idle');
     setInCall(false);
     setCalling(false);
     setIncomingUrl(null);
+    setIncomingOfferSdp(null);
+    setMicMuted(false);
+    setCamOff(false);
+    setCallStatusNote('');
+  };
+
+  const toggleMic = () => {
+    const next = !micMuted;
+    setMicMuted(next);
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = !next; });
+    }
+  };
+
+  const toggleCam = () => {
+    const next = !camOff;
+    setCamOff(next);
+    if (localStreamRef.current) {
+      localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = !next; });
+    }
   };
 
   const endCall = () => {
@@ -287,7 +525,21 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
 
     if (role === 'admin') {
       return (
-        <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+        <div style={{ display: 'flex', gap: 8, width: '100%', flexWrap: 'wrap' }}>
+          <button 
+            disabled={!peers.userSocket}
+            onClick={() => startCall(peers.userSocket, 'PATIENT')}
+            style={buttonStyle(!!peers.userSocket)}
+          >
+            📞 CALL PATIENT
+          </button>
+          <button 
+            disabled={!peers.ambulanceSocket}
+            onClick={() => startCall(peers.ambulanceSocket, 'PARAMEDIC')}
+            style={buttonStyle(!!peers.ambulanceSocket)}
+          >
+            📞 CALL PARAMEDIC
+          </button>
           <button 
             disabled={!peers.hospitalSocket}
             onClick={() => startCall(peers.hospitalSocket, 'DOCTOR')}
@@ -309,20 +561,72 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
       display: 'flex', flexDirection: 'column', gap: 10,
       width: '100%', boxSizing: 'border-box', overflow: 'hidden'
     }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ fontFamily: "'Orbitron'", fontSize: 11, color: '#00c8ff', fontWeight: 700, letterSpacing: '0.05em' }}>
             🛰️ CLINICAL TELEMEDICINE
           </div>
-          <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'", display: 'flex', alignItems: 'center', gap: 6 }}>
-            WebRTC Secure Room
-            {inCall && <span style={{ color: '#00ff88', fontWeight: 'bold' }}>● ACTIVE CONNECTION</span>}
+          <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.55)', fontFamily: "'Share Tech Mono'", display: 'flex', alignItems: 'center', gap: 6 }}>
+            2-Way Audio & Video Link
+            {inCall && <span style={{ color: '#00ff88', fontWeight: 'bold' }}>● {callStatusNote || 'ACTIVE'}</span>}
           </div>
         </div>
         
-        {/* Connection Control Action Buttons */}
-        <div style={{ display: 'flex', gap: 6 }}>
-          {incomingUrl && !inCall && (
+        {/* Connection Control Action Buttons + Audio/Video Mode Switcher */}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {!inCall && !calling && (
+            <div style={{ display: 'flex', border: '1px solid rgba(0,200,255,0.3)', borderRadius: 4, overflow: 'hidden' }}>
+              <button
+                type="button"
+                onClick={() => setMediaMode('video')}
+                style={{
+                  padding: '4px 7px', border: 'none', cursor: 'pointer', fontSize: 9, fontFamily: "'Orbitron'",
+                  background: mediaMode === 'video' ? '#00c8ff' : 'transparent',
+                  color: mediaMode === 'video' ? '#000' : '#00c8ff', fontWeight: 'bold'
+                }}
+              >
+                📹 VID
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaMode('audio')}
+                style={{
+                  padding: '4px 7px', border: 'none', cursor: 'pointer', fontSize: 9, fontFamily: "'Orbitron'",
+                  background: mediaMode === 'audio' ? '#00ff88' : 'transparent',
+                  color: mediaMode === 'audio' ? '#000' : '#00ff88', fontWeight: 'bold'
+                }}
+              >
+                🎙️ AUD
+              </button>
+            </div>
+          )}
+          {inCall && webrtcMode === 'p2p' && (
+            <>
+              <button
+                type="button"
+                onClick={toggleMic}
+                style={{
+                  padding: '5px 8px', background: micMuted ? 'rgba(255,60,60,0.2)' : 'rgba(0,255,136,0.12)',
+                  border: `1px solid ${micMuted ? '#ff4444' : '#00ff88'}`, borderRadius: 4,
+                  color: micMuted ? '#ff4444' : '#00ff88', fontSize: 9, cursor: 'pointer', fontFamily: "'Orbitron'"
+                }}
+              >
+                {micMuted ? '🔇 UNMUTE' : '🎙️ MUTE'}
+              </button>
+              <button
+                type="button"
+                onClick={toggleCam}
+                style={{
+                  padding: '5px 8px', background: camOff ? 'rgba(255,184,0,0.18)' : 'rgba(0,200,255,0.12)',
+                  border: `1px solid ${camOff ? '#ffb800' : '#00c8ff'}`, borderRadius: 4,
+                  color: camOff ? '#ffb800' : '#00c8ff', fontSize: 9, cursor: 'pointer', fontFamily: "'Orbitron'"
+                }}
+              >
+                {camOff ? '📷 CAM OFF' : '📹 CAM ON'}
+              </button>
+            </>
+          )}
+          {(incomingUrl || incomingOfferSdp) && !inCall && (
             <button 
               onClick={acceptCall}
               style={{
@@ -330,10 +634,10 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
                 color: '#000', fontWeight: 'bold', fontSize: 10, cursor: 'pointer', fontFamily: "'Orbitron'"
               }}
             >
-              ACCEPT
+              ACCEPT CALL
             </button>
           )}
-          {(inCall || calling || incomingUrl) && (
+          {(inCall || calling || incomingUrl || incomingOfferSdp) && (
             <button 
               onClick={endCall}
               style={{
@@ -341,7 +645,7 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
                 borderRadius: 4, color: '#ff4444', fontWeight: 'bold', fontSize: 10, cursor: 'pointer', fontFamily: "'Orbitron'"
               }}
             >
-              {incomingUrl && !inCall ? 'DECLINE' : 'DISCONNECT'}
+              {(incomingUrl || incomingOfferSdp) && !inCall ? 'DECLINE' : 'DISCONNECT'}
             </button>
           )}
         </div>
@@ -350,7 +654,7 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
       {/* Selector/Call Buttons */}
       {renderCallButtons()}
 
-      {/* Daily Video Container */}
+      {/* Daily / P2P / Jitsi Video Container */}
       <div 
         ref={containerRef}
         style={{ 
@@ -372,7 +676,35 @@ const VideoCall = ({ socket, role, missionId: reqId }) => {
             backdropFilter: 'blur(4px)', zIndex: 5
           }}>
             <div style={{ fontSize: 24, animation: 'pulse 1s infinite' }}>🔔</div>
-            {incomingUrl ? `INCOMING CALL FROM ${callerRole}...` : 'RINGING REMOTE PEER...'}
+            {(incomingUrl || incomingOfferSdp) ? `INCOMING CALL FROM ${callerRole}...` : (callStatusNote || 'RINGING REMOTE PEER...')}
+          </div>
+        )}
+        {webrtcMode === 'p2p' && inCall && (
+          <div style={{ position: 'absolute', inset: 0, zIndex: 3, background: '#030816' }}>
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+            <video
+              ref={localVideoRef}
+              autoPlay
+              muted
+              playsInline
+              style={{
+                position: 'absolute', bottom: 8, left: 8, width: 92, height: 64,
+                objectFit: 'cover', borderRadius: 6, border: '1.5px solid #00ff88',
+                background: '#000', zIndex: 4
+              }}
+            />
+            <div style={{
+              position: 'absolute', top: 10, left: 10, padding: '3px 8px',
+              background: 'rgba(0,255,136,0.18)', border: '1px solid rgba(0,255,136,0.4)',
+              borderRadius: 4, color: '#00ff88', fontSize: 9, fontFamily: "'Orbitron'"
+            }}>
+              🔒 {callStatusNote || 'LIVE P2P STREAM'}
+            </div>
           </div>
         )}
         {jitsiUrl && (inCall || calling) && (
