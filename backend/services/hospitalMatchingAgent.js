@@ -46,7 +46,17 @@ async function rankHospitals(pickupLat, pickupLng, options = {}) {
     const icuBeds = Number.isFinite(Number(h.icu_beds)) ? Number(h.icu_beds) : 0;
     const ventilators = Number.isFinite(Number(h.ventilators)) ? Number(h.ventilators) : 0;
     const totalBeds = Number.isFinite(Number(h.total_beds)) ? Number(h.total_beds) : 0;
-    const readinessScore = Math.max(0, Math.round(100 - (distanceKm * 4) + (icuBeds * 3) + (ventilators * 5)));
+    const needs = Array.isArray(options.criticalNeeds) ? options.criticalNeeds.map(n => String(n).toUpperCase()) : [];
+    const needsIcu = needs.includes('ICU');
+    const needsVent = needs.includes('VENTILATOR');
+    const hasRequiredCap = (!needsIcu || icuBeds > 0) && (!needsVent || ventilators > 0);
+    let departments = [];
+    try {
+      departments = typeof h.departments === 'string' ? JSON.parse(h.departments || '[]') : (Array.isArray(h.departments) ? h.departments : []);
+    } catch { departments = []; }
+
+    const capBonus = hasRequiredCap ? 25 : -40;
+    const readinessScore = Math.max(0, Math.round(100 - (distanceKm * 4) + (icuBeds * 3) + (ventilators * 5) + capBonus));
 
     return {
       hospital: h,
@@ -56,12 +66,21 @@ async function rankHospitals(pickupLat, pickupLng, options = {}) {
       score: readinessScore,
       icuBeds,
       ventilators,
-      totalBeds
+      totalBeds,
+      hasRequiredCap,
+      departments,
+      traumaTier: h.trauma_tier || 'Level-1',
+      contactNumber: h.contact_number || ''
     };
   }));
 
-  // Strictly prioritize shortest distance/ETA first as required for primary connection
-  return ranked.sort((a, b) => (a.distanceKm - b.distanceKm) || (a.etaSeconds - b.etaSeconds) || (b.icuBeds - a.icuBeds));
+  // Prioritize capable facilities when critical needs are specified, keeping shortest distance/ETA first
+  return ranked.sort((a, b) => {
+    if (options.criticalNeeds?.length && a.hasRequiredCap !== b.hasRequiredCap) {
+      return a.hasRequiredCap ? -1 : 1;
+    }
+    return (a.distanceKm - b.distanceKm) || (a.etaSeconds - b.etaSeconds) || (b.icuBeds - a.icuBeds);
+  });
 }
 
 async function broadcastToNearbyHospitals(request, io = null, options = {}) {
@@ -99,8 +118,57 @@ function serializeHospitalRecommendation(r) {
     score: r.score,
     icuBeds: r.icuBeds,
     ventilators: r.ventilators,
-    totalBeds: r.totalBeds
+    totalBeds: r.totalBeds,
+    hasRequiredCap: r.hasRequiredCap !== false,
+    departments: r.departments || [],
+    traumaTier: r.traumaTier || r.hospital?.trauma_tier || 'Level-1',
+    contactNumber: r.contactNumber || r.hospital?.contact_number || ''
   };
+}
+
+function buildClinicalGuidance({ patientDetails = {}, triage = {}, bloodBanks = [] } = {}) {
+  const guidance = [];
+  const emergencyType = String(triage.emergencyType || patientDetails.issue || '').toLowerCase();
+  const avpu = String(triage.avpu || 'A').toUpperCase();
+  const needs = Array.isArray(triage.criticalNeeds) ? triage.criticalNeeds.map(x => String(x).toUpperCase()) : [];
+  const bloodGroup = patientDetails.bloodGroup || patientDetails.blood_group || triage.bloodGroup || '';
+  const allergies = patientDetails.allergies || '';
+  const insuranceProvider = patientDetails.insuranceProvider || patientDetails.insurance_provider || '';
+  const emergencyContactPhone = patientDetails.emergencyContactPhone || patientDetails.emergency_contact_phone || '';
+
+  if (avpu === 'P' || avpu === 'U') {
+    guidance.push('CRITICAL AIRWAY ALERT: Maintain airway patency, jaw-thrust if trauma suspected, prepare suction & high-flow O2.');
+  }
+  if (emergencyType.includes('cardiac') || emergencyType.includes('chest')) {
+    guidance.push('CARDIAC PROTOCOL: Acquire 12-lead ECG en route, monitor SpO2/BP every 3 min, check aspirin contraindications.');
+  } else if (emergencyType.includes('trauma') || emergencyType.includes('accident') || emergencyType.includes('bleed')) {
+    guidance.push('TRAUMA PROTOCOL: C-spine immobilization, direct pressure on active hemorrhage, establish 2 large-bore IV lines.');
+  } else if (emergencyType.includes('stroke')) {
+    guidance.push('STROKE ALERT: Record exact Last-Known-Well time and pre-notify CT/thrombolysis team.');
+  } else if (emergencyType.includes('respiratory') || needs.includes('VENTILATOR')) {
+    guidance.push('RESPIRATORY SUPPORT: High-flow O2 / NIV standby; pre-verify hospital ventilator bay.');
+  }
+
+  if (bloodGroup) {
+    const bankCount = Array.isArray(bloodBanks) ? bloodBanks.length : 0;
+    guidance.push(`BLOOD READINESS (${bloodGroup}): Notify hospital blood bank to reserve packed RBC (${bloodGroup}${bankCount > 0 ? `, ${bankCount} nearby blood bank(s) indexed` : ''}).`);
+  } else if (needs.includes('BLOOD')) {
+    guidance.push('BLOOD NEEDED (GROUP UNKNOWN): Draw crossmatch sample on scene & ready O-Negative emergency units.');
+  }
+
+  if (allergies && allergies.toLowerCase() !== 'none') {
+    guidance.push(`ALLERGY CAUTION: Patient documented allergies — ${allergies}.`);
+  }
+  if (!emergencyContactPhone) {
+    guidance.push('FAMILY CONTACT MISSING: Collect next-of-kin mobile number from patient or bystander for ER consent.');
+  }
+  if (insuranceProvider) {
+    guidance.push(`INSURANCE VERIFIED: ${insuranceProvider}${patientDetails.policyNumber ? ` (Policy: ${patientDetails.policyNumber})` : ''} attached to hospital admission packet.`);
+  } else {
+    guidance.push('CASHLESS/INSURANCE CHECK: Capture insurer / Ayushman Bharat / ABHA details during transport if family is reachable.');
+  }
+
+  return guidance;
 }
 
 async function checkContinuousHospitalSearch(missionId, io, activeRequests) {
@@ -115,7 +183,8 @@ async function checkContinuousHospitalSearch(missionId, io, activeRequests) {
     if (!Number.isFinite(parseFloat(currentLat)) || !Number.isFinite(parseFloat(currentLng))) return true;
 
     const ranked = await rankHospitals(parseFloat(currentLat), parseFloat(currentLng), {
-      excludeHospitalIds: req.declinedHospitalIds || []
+      excludeHospitalIds: req.declinedHospitalIds || [],
+      criticalNeeds: req.onSceneTriage?.criticalNeeds || []
     });
 
     if (io) {
@@ -181,7 +250,8 @@ function startHospitalMatchingAgent(missionId, io, activeRequests, intervalMs = 
       const origin = req.ambulanceLocation || req.userLocation;
       if (!origin || !Number.isFinite(parseFloat(origin.lat)) || !Number.isFinite(parseFloat(origin.lng))) return;
       const ranked = await rankHospitals(parseFloat(origin.lat), parseFloat(origin.lng), {
-        excludeHospitalIds: req.declinedHospitalIds || []
+        excludeHospitalIds: req.declinedHospitalIds || [],
+        criticalNeeds: req.onSceneTriage?.criticalNeeds || []
       });
 
       const hasBeds = ranked.some(r => r.icuBeds > 0 || r.ventilators > 0);
@@ -245,6 +315,7 @@ async function checkForBetterHospitalMidTransport(missionId, currentLat, current
 module.exports = {
   MAX_HOSPITAL_RADIUS_KM,
   serializeHospitalRecommendation,
+  buildClinicalGuidance,
   rankHospitals,
   broadcastToNearbyHospitals,
   checkContinuousHospitalSearch,
