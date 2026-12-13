@@ -287,6 +287,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
   const [erasureReason, setErasureReason] = useState('');
   const [consentGranted, setConsentGranted] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showAccountSettings, setShowAccountSettings] = useState(false);
   const [sosConfirmData, setSosConfirmData] = useState(null); // { phone } — pending SOS confirm
   const [abortConfirm, setAbortConfirm] = useState(false); // pending abort confirm
@@ -1305,14 +1306,30 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         .sidebar-container::-webkit-scrollbar-thumb { background: rgba(0,200,255,0.3); border-radius: 3px; }
         .sidebar-container::-webkit-scrollbar-thumb:hover { background: rgba(0,200,255,0.6); }
 
-        /* ══ MOBILE DASHBOARD OVERRIDES (≤768px) ══ */
-        .ud-mobile-menu-btn { display: none; }
+        /* ══ MOBILE & DESKTOP QUICK MENU OVERRIDES ══ */
+        .ud-mobile-menu-btn {
+          display: inline-flex !important;
+          min-height: 32px !important;
+          height: 32px !important;
+          padding: 0 10px !important;
+        }
         .ud-desktop-status { display: flex; }
+        .ud-mobile-dropdown {
+          position: absolute; top: 58px; right: 16px; width: 270px; z-index: 9999;
+          background: rgba(5,15,40,0.98); border: 1px solid rgba(0,200,255,0.35);
+          border-radius: 10px; box-shadow: 0 12px 36px rgba(0,0,0,0.65);
+          padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+          backdrop-filter: blur(12px);
+        }
+        .ud-dropdown-action-btn {
+          width: 100%; justify-content: flex-start !important;
+          min-height: 32px !important; padding: 6px 10px !important;
+          font-size: 10px !important;
+        }
         @media (max-width: 768px) {
           /* Header */
           .header-container { padding: 10px 14px !important; flex-wrap: nowrap !important; }
           .ud-desktop-status { display: none !important; }
-          .ud-mobile-menu-btn { display: flex !important; }
           .desktop-header-spacer { display: none !important; }
           /* Sidebar becomes full-height scroll */
           .sidebar-container {
@@ -1328,16 +1345,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           .map-view-container { flex: none !important; height: 55vh !important; width: 100% !important; }
           /* Feature grid always 2 cols */
           .feature-grid { grid-template-columns: 1fr 1fr !important; gap: 10px !important; }
-          /* Mobile dropdown menu */
-          .ud-mobile-dropdown {
-            position: absolute; top: 56px; left: 0; right: 0; z-index: 9999;
-            background: rgba(5,15,40,0.98); border-bottom: 1px solid rgba(0,200,255,0.25);
-            padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
-            backdrop-filter: blur(12px);
-          }
+          .ud-mobile-dropdown { left: 12px; right: 12px; width: auto; }
         }
         @media (min-width: 769px) {
-          .ud-mobile-dropdown { display: none !important; }
           .feature-grid { grid-template-columns: 1fr 1fr 1fr !important; }
         }
       `}</style>
@@ -1389,38 +1399,57 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           </button>
         </div>
 
-        {/* Mobile: Hamburger ☰ button */}
+        {/* Quick Menu / Sidebar & Status Drawer (works cleanly on Desktop + Mobile) */}
         <button
-          className="ud-mobile-menu-btn"
+          type="button"
+          className="ud-mobile-menu-btn rl-btn-secondary"
           onClick={() => setMobileMenuOpen(o => !o)}
-          style={{ background: mobileMenuOpen ? 'rgba(0,200,255,0.15)' : 'rgba(0,200,255,0.07)', border: '1px solid rgba(0,200,255,0.35)', borderRadius: 8, color: '#00c8ff', padding: '7px 12px', fontSize: 18, cursor: 'pointer', flexShrink: 0, lineHeight: 1 }}
-          aria-label="Toggle mobile menu"
+          aria-label="Toggle quick menu"
+          title="Toggle Quick Menu & Sidebar"
         >
           {mobileMenuOpen ? '✕' : '☰'}
         </button>
 
-        {/* Mobile dropdown panel */}
+        {/* Quick Menu Dropdown Panel */}
         {mobileMenuOpen && (
-          <div className="ud-mobile-dropdown" onClick={() => setMobileMenuOpen(false)}>
-            {/* Connection status */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="ud-mobile-dropdown">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 8, borderBottom: '1px solid rgba(0,200,255,0.18)' }}>
               <div style={{ width: 8, height: 8, borderRadius: '50%', background: socket?.connected ? '#00ff88' : '#ff4444', boxShadow: socket?.connected ? '0 0 8px #00ff88' : '0 0 6px #ff4444' }} />
-              <span style={{ fontSize: 11, color: '#00ff88', fontFamily: "'Orbitron'" }}>GATEWAY: {socket?.connected ? 'ACTIVE' : 'OFFLINE'}</span>
-              <div style={{ marginLeft: 'auto', padding: '3px 10px', background: 'rgba(0,255,136,0.1)', color: '#00ff88', borderRadius: 12, fontSize: 10, border: '1px solid rgba(0,255,136,0.3)', fontFamily: "'Orbitron'" }}>
+              <span style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'" }}>GATEWAY: {socket?.connected ? 'ACTIVE' : 'OFFLINE'}</span>
+              <div style={{ marginLeft: 'auto', padding: '2px 8px', background: 'rgba(0,255,136,0.1)', color: '#00ff88', borderRadius: 10, fontSize: 9, border: '1px solid rgba(0,255,136,0.3)', fontFamily: "'Orbitron'" }}>
                 {requestStatus.toUpperCase()}
               </div>
             </div>
             {currentReqId && (
-              <div style={{ fontSize: 10, color: 'rgba(0,200,255,0.7)', fontFamily: "'Share Tech Mono'" }}>
+              <div style={{ fontSize: 10, color: 'rgba(0,200,255,0.8)', fontFamily: "'Share Tech Mono'" }}>
                 MISSION: {currentReqId.replace(/-/g,'').slice(-8).toUpperCase()}
               </div>
             )}
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { setSidebarOpen(s => !s); setMobileMenuOpen(false); }}>
+              {sidebarOpen ? '◀ HIDE EMERGENCY SIDEBAR (FULL MAP)' : '▶ SHOW EMERGENCY SIDEBAR'}
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('health-portal'); setMobileMenuOpen(false); }}>
+              🧍 MY HEALTH PORTAL &amp; PROFILE
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('ai-copilot'); setMobileMenuOpen(false); }}>
+              🧠 AI SYMPTOM COPILOT
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('blood-network'); setMobileMenuOpen(false); }}>
+              🩸 NEARBY BLOOD BANKS
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('cpr'); setMobileMenuOpen(false); }}>
+              ❤️ STEP-BY-STEP CPR GUIDE
+            </button>
+            <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('account-settings'); setMobileMenuOpen(false); }}>
+              ⚙️ ACCOUNT SETTINGS &amp; 2FA
+            </button>
           </div>
         )}
       </div>
 
       <div className="main-content-layout" style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         {/* Sidebar */}
+        {sidebarOpen && (
         <div className="sidebar-container" style={{ width: 380, background: 'rgba(3,10,28,0.95)', borderRight: '1px solid rgba(0,200,255,0.1)', display: 'flex', flexDirection: 'column', padding: '24px 24px 80px', overflowY: 'auto' }}>
           
           {/* === PATIENT PROFILE SUMMARY BANNER === */}
@@ -2120,6 +2149,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             </div>
           )}
         </div>
+        )}
 
         {/* Map View */}
         <div className="map-view-container" style={{ flex: 1, position: 'relative' }}>

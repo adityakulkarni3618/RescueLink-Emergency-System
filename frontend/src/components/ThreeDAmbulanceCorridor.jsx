@@ -544,13 +544,33 @@ export default function ThreeDAmbulanceCorridor({
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: 350 }}>
+      <style>{`
+        .rl-3d-cam-btn {
+          min-height: 26px !important;
+          height: 26px !important;
+          padding: 4px 9px !important;
+          border: none !important;
+          box-shadow: none !important;
+          font-size: 9px !important;
+          border-radius: 5px !important;
+          transform: none !important;
+        }
+        .rl-3d-cam-btn.is-active {
+          background: #00c8ff !important;
+          color: #020617 !important;
+        }
+        .rl-3d-cam-btn.is-idle {
+          background: rgba(255,255,255,0.08) !important;
+          color: #bae6fd !important;
+        }
+      `}</style>
       <div ref={mountRef} style={{ width: '100%', height: '100%', minHeight: 350, cursor: 'grab' }} />
 
       {/* 3D Camera & Corridor HUD */}
       <div style={{
         position: 'absolute', bottom: 12, right: 12, zIndex: 20,
-        display: 'flex', gap: 6, background: 'rgba(2,8,24,0.85)', padding: '6px 8px',
-        borderRadius: 8, border: '1px solid rgba(0,200,255,0.3)'
+        display: 'flex', gap: 6, background: 'rgba(2,8,24,0.88)', padding: '5px 8px',
+        borderRadius: 8, border: '1px solid rgba(0,200,255,0.35)'
       }}>
         {[
           { id: 'chase', label: '🚑 CHASE' },
@@ -560,13 +580,8 @@ export default function ThreeDAmbulanceCorridor({
           <button
             key={btn.id}
             type="button"
+            className={`rl-3d-cam-btn ${cameraMode === btn.id ? 'is-active' : 'is-idle'}`}
             onClick={() => setCameraMode(btn.id)}
-            style={{
-              padding: '4px 9px', borderRadius: 5, border: 'none', cursor: 'pointer',
-              fontFamily: "'Orbitron'", fontSize: 9, fontWeight: 'bold',
-              background: cameraMode === btn.id ? '#00c8ff' : 'rgba(255,255,255,0.08)',
-              color: cameraMode === btn.id ? '#000' : '#bae6fd'
-            }}
           >
             {btn.label}
           </button>
@@ -575,8 +590,8 @@ export default function ThreeDAmbulanceCorridor({
 
       {/* Live Green Corridor HUD */}
       <div style={{
-        position: 'absolute', top: 12, left: 12, zIndex: 20,
-        background: 'rgba(2,8,24,0.85)', padding: '6px 12px', borderRadius: 8,
+        position: 'absolute', top: mode === 'user' ? 68 : 12, left: 12, zIndex: 20,
+        background: 'rgba(2,8,24,0.88)', padding: '6px 12px', borderRadius: 8,
         border: `1px solid ${greenCorridorActive ? '#00ff88' : 'rgba(0,200,255,0.35)'}`,
         color: greenCorridorActive ? '#00ff88' : '#00c8ff',
         fontFamily: "'Orbitron'", fontSize: 10, fontWeight: 'bold'

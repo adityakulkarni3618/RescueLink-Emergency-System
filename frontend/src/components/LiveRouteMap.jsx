@@ -395,11 +395,34 @@ export default function LiveRouteMap({
         .light-map-tiles {
           filter: none !important;
         }
+        .rl-map-toggle-btn {
+          min-height: 28px !important;
+          height: 28px !important;
+          padding: 4px 10px !important;
+          border: none !important;
+          box-shadow: none !important;
+          border-radius: 0 !important;
+          font-size: 9px !important;
+          line-height: 1 !important;
+          transform: none !important;
+        }
+        .rl-map-toggle-btn.is-active-2d {
+          background: #00c8ff !important;
+          color: #020617 !important;
+        }
+        .rl-map-toggle-btn.is-active-3d {
+          background: #00ff88 !important;
+          color: #020617 !important;
+        }
+        .rl-map-toggle-btn.is-inactive {
+          background: transparent !important;
+          color: #93c5fd !important;
+        }
       `}</style>
 
-      {/* Top-Right 2D / 3D Corridor View Switcher + Green Corridor Pill */}
+      {/* Top-Right 2D / 3D Corridor View Switcher (positioned below search bar in User view) */}
       <div style={{
-        position: 'absolute', top: 12, right: 12, zIndex: 1100,
+        position: 'absolute', top: mode === 'user' ? 68 : 12, right: 12, zIndex: 1100,
         display: 'flex', gap: 6, alignItems: 'center'
       }}>
         {greenCorridorActive && (
@@ -412,30 +435,20 @@ export default function LiveRouteMap({
           </div>
         )}
         <div style={{
-          display: 'flex', background: 'rgba(2,8,24,0.88)', border: '1px solid rgba(0,200,255,0.4)',
+          display: 'flex', background: 'rgba(2,8,24,0.92)', border: '1px solid rgba(0,200,255,0.45)',
           borderRadius: 6, overflow: 'hidden', boxShadow: '0 4px 16px rgba(0,0,0,0.4)'
         }}>
           <button
             type="button"
+            className={`rl-map-toggle-btn ${viewMode === '2d' ? 'is-active-2d' : 'is-inactive'}`}
             onClick={() => setViewMode('2d')}
-            style={{
-              padding: '5px 10px', border: 'none', cursor: 'pointer', fontFamily: "'Orbitron'",
-              fontSize: 9, fontWeight: 'bold',
-              background: viewMode === '2d' ? '#00c8ff' : 'transparent',
-              color: viewMode === '2d' ? '#000' : '#00c8ff'
-            }}
           >
             🗺️ 2D MAP
           </button>
           <button
             type="button"
+            className={`rl-map-toggle-btn ${viewMode === '3d' ? 'is-active-3d' : 'is-inactive'}`}
             onClick={() => setViewMode('3d')}
-            style={{
-              padding: '5px 10px', border: 'none', cursor: 'pointer', fontFamily: "'Orbitron'",
-              fontSize: 9, fontWeight: 'bold',
-              background: viewMode === '3d' ? '#00ff88' : 'transparent',
-              color: viewMode === '3d' ? '#000' : '#00ff88'
-            }}
           >
             🧊 3D ROAD TWIN
           </button>
