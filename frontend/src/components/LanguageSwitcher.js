@@ -14,7 +14,7 @@ export default function LanguageSwitcher({ compact = false }) {
       )}
       <select
         aria-label="Language"
-        value={i18n.language || 'en'}
+        value={(i18n.language || 'en').split('-')[0]}
         onChange={(e) => setAppLanguage(e.target.value)}
         style={{
           background: 'rgba(10, 22, 48, 0.9)',

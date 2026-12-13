@@ -496,11 +496,11 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           }
         } catch (err) { console.warn(`Provider ${url} failed`); }
       }
-      setLocationMethod('System Default');
-      return { lat: 12.9716, lng: 77.5946 }; // Bengaluru Fallback
+      setLocationMethod('GPS Unavailable — Enter City');
+      return null;
     };
 
-    // Google Maps Behavior: Always try current live GPS first on startup
+    // Always try real device GPS first on startup, then registered profile coordinates
     if (navigator.geolocation) {
       setLocationMethod('Acquiring GPS...');
       navigator.geolocation.getCurrentPosition(
@@ -512,7 +512,6 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         },
         async (err) => {
           console.warn('User Geolocation Denied/Error:', err);
-          // Check registered profile location as secondary fallback if GPS fails/denied
           let profileLoc = null;
           try {
             const uStr = sessionStorage.getItem('rescuelink_user');
@@ -530,16 +529,20 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             setMapCenter([profileLoc.lat, profileLoc.lng]);
           } else {
             const loc = await fetchIpLocation();
-            setUserLocation(loc);
-            setMapCenter([loc.lat, loc.lng]);
+            if (loc) {
+              setUserLocation(loc);
+              setMapCenter([loc.lat, loc.lng]);
+            }
           }
         },
         { enableHighAccuracy: true, timeout: 8000 }
       );
     } else {
       fetchIpLocation().then(loc => {
-        setUserLocation(loc);
-        setMapCenter([loc.lat, loc.lng]);
+        if (loc) {
+          setUserLocation(loc);
+          setMapCenter([loc.lat, loc.lng]);
+        }
       });
     }
   }, []);
@@ -951,6 +954,24 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       }
     });
 
+    socket.on('mission-coordination-update', (data) => {
+      if (data?.assignedHospital) {
+        setAssignedHospitalInfo(data.assignedHospital);
+        if (data.assignedHospital.id) setAssignedHospitalId(data.assignedHospital.id);
+      }
+    });
+
+    socket.on('hospital:switch-confirmed', (data) => {
+      if (data?.hospital) {
+        setAssignedHospitalInfo(data.hospital);
+        if (data.hospital.id) setAssignedHospitalId(data.hospital.id);
+        showAlert(`🔀 Ambulance rerouted mid-journey to ${data.hospital.name}.`);
+      }
+      if (Array.isArray(data?.routePath)) {
+        setRoutePath(data.routePath);
+      }
+    });
+
     socket.on('warroom-direct-message', (payload) => {
       if (!payload) return;
       playAlertBeep();
@@ -967,6 +988,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       socket.off('ambulance-unassigned');
       socket.off('dispatch-status-update');
       socket.off('hospital:recommendations-updated');
+      socket.off('mission-coordination-update');
+      socket.off('hospital:switch-confirmed');
       socket.off('location-update');
       socket.off('ambulance-arrived');
       socket.off('request-acknowledged');
@@ -1290,13 +1313,13 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <LanguageSwitcher compact />
           <button onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10 }}>
-            ROLE 🔄
+            {t('nav.role')} 🔄
           </button>
           <button onClick={onShowSecurity} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10 }}>
-            SECURITY 🛡️
+            {t('nav.security')} 🛡️
           </button>
           <button onClick={onLogout} className="rl-btn-primary" style={{ height: 32, padding: '0 12px', fontSize: 10, background: 'linear-gradient(135deg, #ff4444 0%, #cc0000 100%)', border: 'none', color: '#fff' }}>
-            LOGOUT ⏻
+            {t('nav.logout')} ⏻
           </button>
         </div>
 
@@ -1529,9 +1552,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           {/* === ENTERPRISE FEATURE QUICK ACCESS === */}
           <div className="feature-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 16 }}>
             {[
-              { icon: '🧠', label: 'AI COPILOT', sublabel: 'Analyze symptoms', color: '#00c8ff', action: () => routeTo('ai-copilot') },
-              { icon: '❤️', label: t('sos.mobileCprGuide'), sublabel: 'Life-saving mode', color: '#ff4444', action: () => routeTo('cpr') },
-              { icon: '🩸', label: 'BLOOD NET', sublabel: 'Find blood banks', color: '#ff4444', action: () => routeTo('blood-network') },
+              { icon: '🧠', label: t('nav.aiCopilot'), sublabel: t('nav.analyzeSymptoms'), color: '#00c8ff', action: () => routeTo('ai-copilot') },
+              { icon: '❤️', label: t('sos.mobileCprGuide'), sublabel: t('nav.lifeSavingMode'), color: '#ff4444', action: () => routeTo('cpr') },
+              { icon: '🩸', label: t('nav.bloodNet'), sublabel: t('nav.findBloodBanks'), color: '#ff4444', action: () => routeTo('blood-network') },
               { icon: '🚑', label: 'MARKETPLACE', sublabel: 'Book ambulance', color: '#ffb800', action: () => routeTo('marketplace') },
               { icon: '🧍', label: t('portal.tabs.overview'), sublabel: 'My Medical File', color: '#00c8ff', action: () => routeTo('health-portal') },
               { icon: '🛡️', label: 'CPR RESPO', sublabel: 'Volunteer Net', color: '#ff4444', action: () => routeTo('cpr-volunteer') },
@@ -1923,7 +1946,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
               border: '1px solid rgba(255,184,0,0.2)', borderRadius: 8, animation: 'pulse 2s infinite' 
             }}>
               <div style={{ fontSize: 24, marginBottom: 10 }}>📡</div>
-              <div style={{ fontSize: 12, color: '#ffb800', fontFamily: "'Orbitron'" }}>SCANNING WITHIN 10 KM...</div>
+              <div style={{ fontSize: 12, color: '#ffb800', fontFamily: "'Orbitron'" }}>{t('nav.scanning10km')}</div>
               <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.6)', marginTop: 6 }}>
                 {dispatchStatusMsg || 'Broadcasting to nearest verified ambulances (≤10 km) and hospitals (≤20 km). Video link activates on acceptance.'}
               </div>
@@ -1941,7 +1964,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleManualSearch()}
-              placeholder="Search your city/area..."
+              placeholder={t('nav.searchPlaceholder')}
               style={{
                 flex: 1, padding: '10px 15px', background: 'rgba(5,15,40,0.9)', 
                 border: '1px solid rgba(0,255,136,0.4)', borderRadius: 8, 
@@ -1952,13 +1975,13 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
               padding: '10px 14px', background: 'rgba(0,200,255,0.2)', 
               border: '1px solid #00c8ff', borderRadius: 8, color: '#00c8ff',
               cursor: 'pointer', fontSize: 12, fontFamily: "'Orbitron'", fontWeight: 'bold'
-            }}>🔍 SEARCH</button>
+            }}>🔍 {t('nav.searchBtn')}</button>
             <button onClick={recenterLiveLocation} title="Pin to My Live Location" style={{
               padding: '10px 14px', background: 'rgba(0,255,136,0.25)', 
               border: '1px solid #00ff88', borderRadius: 8, color: '#00ff88',
               cursor: 'pointer', fontSize: 12, fontFamily: "'Orbitron'", fontWeight: 'bold',
               display: 'flex', alignItems: 'center', gap: 4, boxShadow: '0 0 15px rgba(0,255,136,0.3)'
-            }}>📍 PIN LIVE GPS</button>
+            }}>📍 {t('nav.pinLiveGps')}</button>
           </div>
           <div style={{
             position: 'absolute', bottom: 10, left: 10, zIndex: 1000,

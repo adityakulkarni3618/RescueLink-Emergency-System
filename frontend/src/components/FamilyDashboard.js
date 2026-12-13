@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import LanguageSwitcher from './LanguageSwitcher';
 
 // Family Dashboard — Read-only real-time tracking view for patient's family members
 // Accessible via shareable link: /?role=family&reqId=XXX
 
 export default function FamilyDashboard({ socket, connected, reqId: propReqId, onLogout, onSwitchRole, onShowSecurity }) {
+  const { t } = useTranslation();
   const [reqId, setReqId] = useState(propReqId || new URLSearchParams(window.location.search).get('reqId'));
   const [manualInput, setManualInput] = useState('');
   const [status, setStatus] = useState('connecting');
@@ -187,14 +190,15 @@ export default function FamilyDashboard({ socket, connected, reqId: propReqId, o
           </div>
 
           {/* Action buttons embedded natively in the flex layout */}
+          <LanguageSwitcher compact />
           <button onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10, borderColor: 'rgba(0,200,255,0.3)', color: '#00c8ff' }}>
-            ROLE 🔄
+            {t('nav.role')} 🔄
           </button>
           <button onClick={onShowSecurity} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10, borderColor: 'rgba(0,200,255,0.3)', color: '#00c8ff' }}>
-            SECURITY 🛡️
+            {t('nav.security')} 🛡️
           </button>
           <button onClick={onLogout} className="rl-btn-primary" style={{ height: 32, padding: '0 12px', fontSize: 10, background: 'linear-gradient(135deg, #ff4444 0%, #cc0000 100%)', border: 'none', color: '#fff' }}>
-            LOGOUT ⏻
+            {t('nav.logout')} ⏻
           </button>
         </div>
       </div>

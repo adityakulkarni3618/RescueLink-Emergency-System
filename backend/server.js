@@ -916,6 +916,14 @@ const ambulances = {};
 const hospitals = {};
 const users = {};
 const activeRequests = {};
+const hospitalMatchingIntervals = {};
+
+function clearHospitalMatchingInterval(reqId) {
+  if (hospitalMatchingIntervals[reqId]) {
+    clearInterval(hospitalMatchingIntervals[reqId]);
+    delete hospitalMatchingIntervals[reqId];
+  }
+}
 
 // Initialize Vitals Bridge
 if (process.env.NODE_ENV !== 'test') {
@@ -2392,17 +2400,24 @@ io.on('connection', (socket) => {
     if (!account) {
       account = await User.findOne({ where: { email: unitId } });
     }
-    const lat = data.location?.lat || (account && account.lat) || 18.5204;
-    const lng = data.location?.lng || (account && account.lng) || 73.8567;
+    const rawLiveLat = parseFloat(data?.location?.lat ?? data?.lat ?? data?.latitude);
+    const rawLiveLng = parseFloat(data?.location?.lng ?? data?.lng ?? data?.longitude);
+    const hasLiveCoords = Number.isFinite(rawLiveLat) && Number.isFinite(rawLiveLng) && !(rawLiveLat === 0 && rawLiveLng === 0);
+    const dbAmbLat = parseFloat(ambulanceRecord?.latitude ?? account?.lat);
+    const dbAmbLng = parseFloat(ambulanceRecord?.longitude ?? account?.lng);
+    const hasDbCoords = Number.isFinite(dbAmbLat) && Number.isFinite(dbAmbLng) && !(dbAmbLat === 0 && dbAmbLng === 0);
+    const lat = hasLiveCoords ? rawLiveLat : (hasDbCoords ? dbAmbLat : null);
+    const lng = hasLiveCoords ? rawLiveLng : (hasDbCoords ? dbAmbLng : null);
 
     const registryData = {
-      id: (account && account.id) || (ambulanceRecord && ambulanceRecord.id) || data.id,
-      unitId: (account && account.vehicleNo) || (ambulanceRecord && ambulanceRecord.vehicleNo) || unitId,
-      name: (account && account.name) || (ambulanceRecord && ambulanceRecord.driverName) || data.name,
-      contactInfo: (account && account.mobile) || (ambulanceRecord && ambulanceRecord.contactInfo) || data.contactInfo,
-      driverName: (account && account.driverName) || (ambulanceRecord && ambulanceRecord.driverName) || data.driverName,
-      vehicleNo: (account && account.vehicleNo) || (ambulanceRecord && ambulanceRecord.vehicleNo) || data.vehicleNo || unitId,
-      type: (account && account.unitType) || (ambulanceRecord && ambulanceRecord.type) || data.type || 'ALS'
+      id: (ambulanceRecord && ambulanceRecord.id) || (account && account.id) || data.id,
+      dbId: ambulanceRecord?.id || null,
+      unitId: (ambulanceRecord && ambulanceRecord.vehicleNo) || (account && account.vehicleNo) || unitId,
+      name: (ambulanceRecord && ambulanceRecord.driverName) || (account && account.name) || data.name,
+      contactInfo: (ambulanceRecord && ambulanceRecord.contactInfo) || (account && account.mobile) || data.contactInfo,
+      driverName: (ambulanceRecord && ambulanceRecord.driverName) || (account && account.driverName) || data.driverName,
+      vehicleNo: (ambulanceRecord && ambulanceRecord.vehicleNo) || (account && account.vehicleNo) || data.vehicleNo || unitId,
+      type: (ambulanceRecord && ambulanceRecord.type) || (account && account.unitType) || data.type || 'ALS'
     };
 
     if (ambulanceRecord && ambulanceRecord.id) {
@@ -2410,7 +2425,8 @@ io.on('connection', (socket) => {
     }
     delete ambulances[`registry_amb_${unitId}`];
 
-    ambulances[socket.id] = { ...data, ...registryData, location: { lat, lng }, socketId: socket.id, available: true };
+    const resolvedLocation = (lat !== null && lng !== null) ? { lat, lng } : null;
+    ambulances[socket.id] = { ...data, ...registryData, location: resolvedLocation, socketId: socket.id, available: true };
     if (registryData.id) socket.join(`ambulance:${registryData.id}`);
     if (ambulanceRecord?.id) {
       socket.join(`ambulance:${ambulanceRecord.id}`);
@@ -2504,14 +2520,34 @@ io.on('connection', (socket) => {
       console.log(`[SOCKET_LOG] registration rejected: Hospital is inactive or pending approval`);
       return socket.emit('error-alert', { message: 'PENDING_APPROVAL: Your hospital registration is pending review by the City Administration.' });
     }
+    // Authoritative physical hospital coordinates come from the DB record entered during registration.
+    const dbLat = parseFloat(account.lat);
+    const dbLng = parseFloat(account.lng);
+    const hasDbCoords = Number.isFinite(dbLat) && Number.isFinite(dbLng) && !(dbLat === 0 && dbLng === 0);
+    const fallbackLat = parseFloat(data.lat ?? data.pos?.lat ?? data.location?.lat);
+    const fallbackLng = parseFloat(data.lng ?? data.pos?.lng ?? data.location?.lng);
+    const finalLat = hasDbCoords ? dbLat : (Number.isFinite(fallbackLat) ? fallbackLat : null);
+    const finalLng = hasDbCoords ? dbLng : (Number.isFinite(fallbackLng) ? fallbackLng : null);
+
     const registryData = {
-      lat: data.lat || data.pos?.lat || account.lat,
-      lng: data.lng || data.pos?.lng || account.lng,
+      id: account.id,
+      hospitalId: account.id,
+      lat: finalLat,
+      lng: finalLng,
       name: account.name,
       contactInfo: account.contact_number
     };
 
-    hospitals[socket.id] = { ...data, ...registryData, pos: { lat: data.lat || data.pos?.lat || account?.lat, lng: data.lng || data.pos?.lng || account?.lng }, socketId: socket.id, isBusy: false, isOnline: true, _isRegistryEntry: false };
+    hospitals[socket.id] = {
+      ...data,
+      ...registryData,
+      pos: (finalLat !== null && finalLng !== null) ? { lat: finalLat, lng: finalLng } : null,
+      location: (finalLat !== null && finalLng !== null) ? { lat: finalLat, lng: finalLng } : null,
+      socketId: socket.id,
+      isBusy: false,
+      isOnline: true,
+      _isRegistryEntry: false
+    };
     socket.join('global_hospitals');
     socket.join(`hospital:${id}`);
     socket.join(`entity:${id}`);
@@ -2605,10 +2641,7 @@ io.on('connection', (socket) => {
       } catch (err) {
         console.error('[DB ERROR] Failed to update mission status on cancel:', err);
       }
-      if (req._hospitalMatchingInterval) {
-        clearInterval(req._hospitalMatchingInterval);
-        req._hospitalMatchingInterval = null;
-      }
+      clearHospitalMatchingInterval(reqId);
       io.to(`mission_${reqId}`).emit('mission-completed', { reqId, reason: 'cancelled_by_user' });
       io.emit('dispatch-offer-closed', { reqId, reason: 'REQUEST_CANCELLED' });
       if (Array.isArray(req.offeredHospitals) && req.offeredHospitals.length > 0) {
@@ -2936,8 +2969,8 @@ io.on('connection', (socket) => {
         initializeCorridorForRoute(req.id, route || []).catch(err => console.error('[PREEMPTION INIT ERROR]', err));
       }
 
-      if (req._hospitalMatchingInterval) clearInterval(req._hospitalMatchingInterval);
-      req._hospitalMatchingInterval = startHospitalMatchingAgent(req.id, io, activeRequests);
+      clearHospitalMatchingInterval(req.id);
+      hospitalMatchingIntervals[req.id] = startHospitalMatchingAgent(req.id, io, activeRequests);
     } else {
       if (!req.declinedAmbulanceIds) req.declinedAmbulanceIds = [];
       const unitKeys = [socket.id, ambulances[socket.id]?.unitId, ambulances[socket.id]?.vehicleNo, ambulances[socket.id]?.id].filter(Boolean);
@@ -2969,10 +3002,7 @@ io.on('connection', (socket) => {
     }
     socket.leave(`mission_${reqId}`);
 
-    if (req._hospitalMatchingInterval) {
-      clearInterval(req._hospitalMatchingInterval);
-      req._hospitalMatchingInterval = null;
-    }
+    clearHospitalMatchingInterval(reqId);
     cleanupSimulation(reqId);
 
     req._ambulanceAcceptLock = false;
@@ -3049,7 +3079,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('request-hospital', (data) => {
+  socket.on('request-hospital', async (data) => {
     console.log(`[SOCKET_LOG] request-hospital received for reqId: ${data.reqId}, broadcast: ${data.broadcast || false}, targetSocket: ${data.hospitalSocketId || 'none'}`);
     let req = activeRequests[data.reqId];
     if (!req) {
@@ -3066,38 +3096,60 @@ io.on('connection', (socket) => {
     // Attach ambulance socket id to request
     req.ambulanceSocket = socket.id;
 
-    // Log currently registered hospitals on socket
-    console.log(`[SOCKET_LOG] Currently registered hospitals count: ${Object.keys(hospitals).length}`);
-    Object.keys(hospitals).forEach(sid => {
-      console.log(`  -> Hospital socket: ${sid}, ID: ${hospitals[sid]?.id || 'unknown'}, Name: ${hospitals[sid]?.name || 'unknown'}`);
-    });
+    const originLat = parseFloat(req.userLocation?.lat ?? req.incidentLocation?.lat ?? data.incidentLocation?.lat);
+    const originLng = parseFloat(req.userLocation?.lng ?? req.incidentLocation?.lng ?? data.incidentLocation?.lng);
+    const hasOrigin = Number.isFinite(originLat) && Number.isFinite(originLng) && !(originLat === 0 && originLng === 0);
+    const MAX_HOSP_KM = parseFloat(process.env.MAX_HOSPITAL_RADIUS_KM) || 20;
 
     if (data.broadcast) {
-      const availableSockets = Object.keys(hospitals).filter(sid => {
+      const candidateEntries = Object.keys(hospitals).map(sid => {
         const hosp = hospitals[sid];
+        if (!hosp || hosp.is_active === false) return null;
         const hasBeds = hosp.availableICUBeds === undefined || hosp.availableICUBeds > 0;
-        return hasBeds;
+        if (!hasBeds) return null;
+        const hLat = parseFloat(hosp.lat ?? hosp.pos?.lat ?? hosp.location?.lat);
+        const hLng = parseFloat(hosp.lng ?? hosp.pos?.lng ?? hosp.location?.lng);
+        const distKm = (hasOrigin && Number.isFinite(hLat) && Number.isFinite(hLng))
+          ? haversineDistance(originLat, originLng, hLat, hLng)
+          : null;
+        if (hasOrigin && (distKm === null || distKm > MAX_HOSP_KM)) return null;
+        return { sid, hosp, distKm: distKm !== null ? Number(distKm.toFixed(2)) : null };
+      }).filter(Boolean).sort((a, b) => (a.distKm ?? 999) - (b.distKm ?? 999));
+
+      const seenIds = new Set();
+      candidateEntries.forEach(({ hosp, distKm }) => {
+        if (!hosp.id || seenIds.has(hosp.id)) return;
+        seenIds.add(hosp.id);
+        io.to(`hospital:${hosp.id}`).emit('incoming-hospital-request', {
+          ...req,
+          incidentLocation: req.incidentLocation,
+          distanceKm: distKm,
+          radiusKm: MAX_HOSP_KM
+        });
       });
-      const uniqueHospitalIds = [...new Set(availableSockets.map(sid => hospitals[sid]?.id).filter(Boolean))];
-      console.log(`[SOCKET_LOG] Broadcasting request to unique hospital IDs: ${JSON.stringify(uniqueHospitalIds)}`);
-      uniqueHospitalIds.forEach(hospId => {
-        io.to(`hospital:${hospId}`).emit('incoming-hospital-request', { ...req, incidentLocation: req.incidentLocation });
-      });
-      // Global broadcast for demo fallback
-      io.emit('incoming-hospital-request', { ...req, incidentLocation: req.incidentLocation });
-      console.log(`[SMART DIVERT] Broadcasted to ${availableSockets.length} available hospitals, diverted from ${Object.keys(hospitals).length - availableSockets.length} full hospitals.`);
+
+      if (hasOrigin) {
+        try {
+          const { broadcastToNearbyHospitals } = require('./services/hospitalMatchingAgent');
+          await broadcastToNearbyHospitals(
+            { id: req.id, pickup_lat: originLat, pickup_lng: originLng, userLocation: { lat: originLat, lng: originLng }, declinedHospitalIds: req.declinedHospitalIds || [] },
+            io
+          );
+        } catch (hospErr) {
+          console.warn('[REQUEST HOSPITAL AGENT WARN]', hospErr.message);
+        }
+      }
+      console.log(`[SMART DIVERT] Scoped broadcast to ${seenIds.size} hospital(s) within ${MAX_HOSP_KM} km.`);
     } else if (data.hospitalSocketId) {
-      const hospId = hospitals[data.hospitalSocketId]?.id;
-      console.log(`[SOCKET_LOG] Targeted emit. targetSocketId: ${data.hospitalSocketId}, resolved hospId: ${hospId || 'none'}`);
+      const hospObj = hospitals[data.hospitalSocketId];
+      const hospId = hospObj?.id || hospObj?.hospitalId || data.hospitalId;
       if (hospId) {
-        console.log(`[SOCKET_LOG] Emitting targeted request to room 'hospital:${hospId}'`);
         io.to(`hospital:${hospId}`).emit('incoming-hospital-request', { ...req, incidentLocation: req.incidentLocation });
       } else {
-        console.log(`[SOCKET_LOG] Emitting targeted request directly to socket '${data.hospitalSocketId}'`);
         io.to(data.hospitalSocketId).emit('incoming-hospital-request', { ...req, incidentLocation: req.incidentLocation });
       }
-      // Global broadcast for demo fallback
-      io.emit('incoming-hospital-request', { ...req, incidentLocation: req.incidentLocation });
+    } else if (data.hospitalId) {
+      io.to(`hospital:${data.hospitalId}`).emit('incoming-hospital-request', { ...req, incidentLocation: req.incidentLocation });
     }
   });
 
@@ -3157,8 +3209,9 @@ io.on('connection', (socket) => {
         const sequelize = Hospital.sequelize;
         await sequelize.transaction(async (t) => {
           const dbHosp = await Hospital.findByPk(primaryHosp.id, { transaction: t, lock: t.LOCK.UPDATE });
-          if (dbHosp && dbHosp.icu_beds > 0) {
+          if (dbHosp && dbHosp.icu_beds > 0 && req._heldBedHospitalId !== primaryHosp.id) {
             await dbHosp.decrement('icu_beds', { by: 1, transaction: t });
+            req._heldBedHospitalId = primaryHosp.id;
             if (hospitals[primaryHosp.socketId] && hospitals[primaryHosp.socketId].inventory) {
               hospitals[primaryHosp.socketId].inventory.beds = dbHosp.icu_beds - 1;
             }
@@ -3212,7 +3265,9 @@ io.on('connection', (socket) => {
         waitingList: req.waitingList
       });
 
-      hospitals[socket.id].isBusy = true;
+      if (hospitals[socket.id]) {
+        hospitals[socket.id].isBusy = true;
+      }
       io.to('admin_warroom').to('global_hospitals').emit('hospitals-update', hospitals);
       io.to('admin_warroom').emit('ambulances-update', getCombinedAmbulances());
 
@@ -3240,123 +3295,207 @@ io.on('connection', (socket) => {
       if (rejectedId && !req.declinedHospitalIds.includes(rejectedId)) {
         req.declinedHospitalIds.push(rejectedId);
       }
+      if (Array.isArray(req.acceptingHospitals)) {
+        req.acceptingHospitals = req.acceptingHospitals.filter(h => String(h.id) !== String(rejectedId));
+      }
+      if (String(req.hospitalId) === String(rejectedId)) {
+        hospitals[socket.id].isBusy = false;
+        req.hospitalId = null;
+        req.hospitalSocket = null;
+        req.assignedHospital = null;
+        req.status = 'pending_hospital';
+      }
+      try {
+        const { rankHospitals, serializeHospitalRecommendation, MAX_HOSPITAL_RADIUS_KM } = require('./services/hospitalMatchingAgent');
+        const origin = req.ambulanceLocation || req.userLocation;
+        if (origin?.lat && origin?.lng) {
+          const ranked = await rankHospitals(origin.lat, origin.lng, { excludeHospitalIds: req.declinedHospitalIds });
+          const recs = ranked.map(serializeHospitalRecommendation);
+          io.to(`mission_${req.id}`).emit('hospital:recommendations-updated', {
+            missionId: req.id,
+            radiusKm: MAX_HOSPITAL_RADIUS_KM,
+            top: recs,
+            hospitals: recs
+          });
+        }
+      } catch (recErr) {
+        console.warn('[HOSPITAL REJECT RECOMMENDATION WARN]', recErr.message);
+      }
     }
   });
 
-  socket.on('reroute-hospital', async (data) => {
-    // data: { reqId, newHospitalId, ... }
-    const { reqId, newHospitalId } = data;
+  async function executeHospitalReroute(socket, payload = {}) {
+    const reqId = payload.reqId;
+    const newHospitalId = payload.newHospitalId || payload.targetHospitalId || payload.hospitalId;
     const req = activeRequests[reqId];
-    if (!req) return;
+    if (!req || !newHospitalId) return;
 
-    // Free up old hospital if exists
+    const oldHospName = payload.oldHospitalName || req.assignedHospital?.name || 'Previous Hospital';
+    const oldHospId = req.hospitalId;
+
+    if (String(oldHospId) === String(newHospitalId)) return;
+
+    const { Hospital, Incident } = require('./utils/db');
+    let targetDbHosp = null;
+    try {
+      targetDbHosp = await Hospital.findByPk(newHospitalId);
+    } catch (e) {
+      console.warn('[REROUTE DB LOOKUP WARN]', e.message);
+    }
+
+    const newHospSocketId = Object.keys(hospitals).find(
+      sid => String(hospitals[sid].id) === String(newHospitalId) || String(hospitals[sid].hospitalId) === String(newHospitalId)
+    ) || null;
+    const liveNewHosp = newHospSocketId ? hospitals[newHospSocketId] : null;
+    if (!targetDbHosp && !liveNewHosp) return;
+
+    // 1. Free old hospital & safely release any held bed
+    if (req._heldBedHospitalId && String(req._heldBedHospitalId) === String(oldHospId)) {
+      try {
+        await Hospital.increment('icu_beds', { by: 1, where: { id: oldHospId } });
+      } catch (e) {}
+      req._heldBedHospitalId = null;
+    }
     if (req.hospitalSocket && hospitals[req.hospitalSocket]) {
       const oldHospSocket = io.sockets.sockets.get(req.hospitalSocket);
       if (oldHospSocket) oldHospSocket.leave(`mission_${reqId}`);
       hospitals[req.hospitalSocket].isBusy = false;
-      const oldHospId = hospitals[req.hospitalSocket]?.id;
-      if (oldHospId) {
-        io.to(`hospital:${oldHospId}`).emit('mission-completed', { reqId, reason: 'rerouted' });
+      const oldSocketHospId = hospitals[req.hospitalSocket]?.id || oldHospId;
+      if (oldSocketHospId) {
+        io.to(`hospital:${oldSocketHospId}`).emit('mission-completed', { reqId, reason: 'rerouted' });
       } else {
         io.to(req.hospitalSocket).emit('mission-completed', { reqId, reason: 'rerouted' });
       }
-      console.log(`[REROUTE] Freed Hospital ${hospitals[req.hospitalSocket].name}`);
+    } else if (oldHospId) {
+      io.to(`hospital:${oldHospId}`).emit('mission-completed', { reqId, reason: 'rerouted' });
     }
 
-    // Clear old transport simulation if active (Fixes Rerouting Simulation bug)
     if (activeSimulations[reqId]) {
       clearInterval(activeSimulations[reqId].interval);
       delete activeSimulations[reqId];
-      console.log(`[REROUTE] Cleared running simulation interval for mission ${reqId}`);
     }
 
-    // Find the new hospital socket by database ID
-    const newHospSocketId = Object.keys(hospitals).find(sid => hospitals[sid].id === newHospitalId);
+    const newLat = parseFloat(targetDbHosp?.lat ?? liveNewHosp?.lat ?? liveNewHosp?.pos?.lat);
+    const newLng = parseFloat(targetDbHosp?.lng ?? liveNewHosp?.lng ?? liveNewHosp?.pos?.lng);
+    const newName = targetDbHosp?.name || liveNewHosp?.name || 'Rerouted Hospital';
+    const newContact = targetDbHosp?.contact_number || liveNewHosp?.contactInfo || '';
 
-    // Reset hospital fields in request to wait for new acceptance or auto-assign
+    // 2. Build cumulative mid-journey handover snapshot so new hospital receives prior journey details
+    const cumulativeHandover = {
+      reroutedFrom: oldHospName,
+      reroutedFromId: oldHospId || null,
+      reroutedAt: new Date().toISOString(),
+      reason: payload.reason || 'Paramedic initiated mid-journey hospital reroute',
+      patientDetails: req.patientDetails || {},
+      latestVitals: (Array.isArray(req.vitalsHistory) && req.vitalsHistory.length > 0)
+        ? req.vitalsHistory[req.vitalsHistory.length - 1]
+        : (req.fieldReport?.vitals || null),
+      vitalsHistory: Array.isArray(req.vitalsHistory) ? req.vitalsHistory.slice(-20) : [],
+      news2Score: req.news2Score ?? req.fieldReport?.news2Score ?? null,
+      clinicalNotes: Array.isArray(req.incidentNotes) ? req.incidentNotes : [],
+      checklist: req.checklist || {},
+      fieldReport: req.fieldReport || null
+    };
+    req.cumulativeHandover = cumulativeHandover;
+    req.previousReports = [...(req.previousReports || []), cumulativeHandover];
+
+    const oldPrimarySnapshot = req.assignedHospital ? { ...req.assignedHospital } : null;
     req.hospitalId = newHospitalId;
-    req.hospitalSocket = newHospSocketId || null;
-    req.status = 'admission_request';
+    req.hospitalSocket = newHospSocketId;
+    req.assignedHospital = {
+      id: newHospitalId,
+      name: newName,
+      lat: newLat,
+      lng: newLng,
+      contactInfo: newContact,
+      isOnline: !!newHospSocketId
+    };
+    req.waitingList = [
+      ...(req.waitingList || []).filter(h => String(h.id) !== String(newHospitalId)),
+      ...(oldPrimarySnapshot ? [oldPrimarySnapshot] : [])
+    ].slice(0, 3);
+    req.routeVersion = (req.routeVersion || 1) + 1;
+
+    // 3. Recalculate real route from current ambulance coordinates to new hospital
+    const ambObj = virtualAmbulances[req.unitId] || ambulances[req.ambulanceSocket];
+    const startLoc = req.location || (ambObj && ambObj.location) || req.userLocation || req.incidentLocation;
+    if (startLoc?.lat && startLoc?.lng && Number.isFinite(newLat) && Number.isFinite(newLng)) {
+      try {
+        const { getRealRoute } = require('./services/routing');
+        const routeData = await getRealRoute(startLoc.lat, startLoc.lng, newLat, newLng);
+        if (routeData?.geometry?.coordinates) {
+          req.routePath = routeData.geometry.coordinates.map(c => ({ lat: c[1], lng: c[0] }));
+          req.corridor_junctions = routeData.steps;
+          const { initializeCorridorForRoute } = require('./utils/emergencyCorridor');
+          initializeCorridorForRoute(reqId, req.routePath, req.routeVersion).catch(() => {});
+        } else {
+          const fallbackRoute = await getSmartRoute(startLoc, { lat: newLat, lng: newLng });
+          if (fallbackRoute) req.routePath = fallbackRoute;
+        }
+      } catch (routeErr) {
+        console.warn('[REROUTE ROUTE CALC WARN]', routeErr.message);
+      }
+    }
+
+    try {
+      await Incident.update(
+        { hospital_id: newHospitalId, route_version: req.routeVersion },
+        { where: { id: reqId } }
+      );
+    } catch (dbErr) {
+      console.warn('[REROUTE DB UPDATE WARN]', dbErr.message);
+    }
 
     if (newHospSocketId) {
       const newHospSocket = io.sockets.sockets.get(newHospSocketId);
-      if (newHospSocket) {
-        newHospSocket.join(`mission_${reqId}`);
-      }
+      if (newHospSocket) newHospSocket.join(`mission_${reqId}`);
       hospitals[newHospSocketId].isBusy = true;
+    }
 
-      // Broadcast incoming request to new hospital
-      const incomingPayload = { ...req, status: 'admission_request' };
-      io.to(`hospital:${newHospitalId}`).emit('incoming-hospital-request', incomingPayload);
+    const incomingPayload = {
+      ...req,
+      status: 'admission_request',
+      oldHospitalName: oldHospName,
+      newHospitalId,
+      newHospitalName: newName,
+      cumulativeHandover,
+      previousReports: req.previousReports
+    };
+    io.to(`hospital:${newHospitalId}`).emit('incoming-hospital-request', incomingPayload);
+    io.to(`hospital:${newHospitalId}`).emit('reroute-hospital', incomingPayload);
+    if (newHospSocketId) {
       io.to(newHospSocketId).emit('incoming-hospital-request', incomingPayload);
-
-      // Trigger the reroute redirection alert banner on the new hospital
-      io.to(`hospital:${newHospitalId}`).emit('reroute-hospital', data);
-      io.to(newHospSocketId).emit('reroute-hospital', data);
+      io.to(newHospSocketId).emit('reroute-hospital', incomingPayload);
     }
 
+    if (req.routePath) {
+      io.to(`mission_${reqId}`).emit('route-update', {
+        reqId,
+        routePath: req.routePath,
+        hospitalId: newHospitalId,
+        from: 'ambulance',
+        to: 'hospital'
+      });
+    }
+    io.to(`mission_${reqId}`).emit('mission-coordination-update', {
+      reqId,
+      assignedHospital: req.assignedHospital,
+      waitingList: req.waitingList,
+      cumulativeHandover
+    });
+    io.to(`mission_${reqId}`).emit('hospital:switch-confirmed', {
+      reqId,
+      hospital: req.assignedHospital,
+      routeVersion: req.routeVersion,
+      routePath: req.routePath,
+      cumulativeHandover
+    });
     io.to('admin_warroom').to('global_hospitals').emit('hospitals-update', hospitals);
-    routeToMission(socket, 'reroute-hospital', data);
-  });
+  }
 
-  socket.on('ambulance-manual-redirect', async (data) => {
-    const { reqId, targetHospitalId } = data;
-    const req = activeRequests[reqId];
-    if (req && req.waitingList) {
-      const chosen = req.waitingList.find(h => h.id === targetHospitalId);
-      if (chosen) {
-        const oldPrimary = {
-          id: req.assignedHospital.id,
-          name: req.assignedHospital.name,
-          lat: req.assignedHospital.lat,
-          lng: req.assignedHospital.lng,
-          contactInfo: req.assignedHospital.contactInfo
-        };
-        const newPrimaryObj = req.acceptingHospitals.find(h => h.id === targetHospitalId);
-
-        req.hospitalId = chosen.id;
-        req.hospitalSocket = newPrimaryObj ? newPrimaryObj.socketId : null;
-        req.assignedHospital = {
-          id: chosen.id,
-          name: chosen.name,
-          lat: chosen.lat,
-          lng: chosen.lng,
-          contactInfo: chosen.contactInfo,
-          isOnline: true
-        };
-
-        req.waitingList = req.waitingList.filter(h => h.id !== targetHospitalId);
-        req.waitingList.push(oldPrimary);
-
-        const amb = virtualAmbulances[req.unitId] || ambulances[req.ambulanceSocket];
-        const startLoc = (amb && amb.location) || req.userLocation || req.incidentLocation;
-        if (startLoc) {
-          try {
-            const route = await getSmartRoute(startLoc, { lat: chosen.lat, lng: chosen.lng });
-            if (route) {
-              req.routePath = route;
-              io.to(`mission_${req.id}`).emit('route-update', { reqId: req.id, routePath: route, from: 'incident', to: 'hospital' });
-            }
-          } catch (err) {
-            console.warn('[ROUTE ERROR]', err.message);
-          }
-        }
-
-        io.to(`mission_${req.id}`).emit('mission-coordination-update', {
-          assignedHospital: req.assignedHospital,
-          waitingList: req.waitingList
-        });
-
-        // Also save to database if persistent
-        try {
-          const { Incident } = require('./utils/db');
-          await Incident.update({ hospital_id: chosen.id }, { where: { id: req.id } });
-        } catch (dbErr) {
-          console.error('[DB REDIRECT UPDATE ERROR]', dbErr.message);
-        }
-      }
-    }
-  });
+  socket.on('reroute-hospital', (data) => executeHospitalReroute(socket, data));
+  socket.on('paramedic-request-reroute', (data) => executeHospitalReroute(socket, data));
+  socket.on('ambulance-manual-redirect', (data) => executeHospitalReroute(socket, data));
 
   socket.on('reassign-ambulance', async (data) => {
     const { reqId, newAmbulanceId } = data;
@@ -3472,6 +3611,8 @@ io.on('connection', (socket) => {
     const { reqId } = data;
     const req = activeRequests[reqId];
     if (req) {
+      req.status = 'completed';
+      clearHospitalMatchingInterval(reqId);
       console.log(`[FINALIZE] Mission ${reqId} completed.`);
       
       // Calculate and log response time analytics
@@ -3542,6 +3683,7 @@ io.on('connection', (socket) => {
       }
       if (req.userSocket) io.to(req.userSocket).emit('mission-completed', { reqId });
 
+      clearHospitalMatchingInterval(reqId);
       cleanupSimulation(reqId);
 
       delete activeRequests[reqId];
@@ -3721,10 +3863,7 @@ io.on('connection', (socket) => {
           [socket.id, droppedUnit, ambulances[socket.id]?.id].filter(Boolean).forEach(k => {
             if (!req.cancelledAmbulanceIds.includes(k)) req.cancelledAmbulanceIds.push(k);
           });
-          if (req._hospitalMatchingInterval) {
-            clearInterval(req._hospitalMatchingInterval);
-            req._hospitalMatchingInterval = null;
-          }
+          clearHospitalMatchingInterval(req.id);
           cleanupSimulation(req.id);
           req._ambulanceAcceptLock = false;
           req.status = 'pending_ambulance';
@@ -3789,7 +3928,7 @@ io.on('connection', (socket) => {
 
       // --- GRACEFUL HANDOVER LOGIC ---
       Object.values(activeRequests).forEach(req => {
-        if (req.hospitalSocket === socket.id && req.status !== 'completed') {
+        if (req.hospitalSocket === socket.id && req.status !== 'completed' && req.status !== 'cancelled') {
           console.log(`[HANDOVER] Hospital dropped off! Re-broadcasting request ${req.id}`);
           req.status = 'advance_notice';
           req.hospitalSocket = null;
@@ -3804,8 +3943,12 @@ io.on('connection', (socket) => {
             }
           }
 
-          io.emit('hospital-disconnected', { reqId: req.id });
-          io.emit('incoming-hospital-request', { ...req });
+          io.to(`mission_${req.id}`).emit('hospital-disconnected', { reqId: req.id });
+          if (Array.isArray(req.offeredHospitals) && req.offeredHospitals.length > 0) {
+            req.offeredHospitals.forEach(hId => {
+              io.to(`hospital:${hId}`).emit('incoming-hospital-request', { ...req });
+            });
+          }
         }
       });
 

@@ -1504,6 +1504,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
   const [groupNumber, setGroupNumber] = useState('');
   const [consentToShareData, setConsentToShareData] = useState(false);
   const [patientCity, setPatientCity] = useState('');
+  const [patientLat, setPatientLat] = useState('');
+  const [patientLng, setPatientLng] = useState('');
 
   // New Ambulance Fields
   const [licenseExpiry, setLicenseExpiry] = useState('');
@@ -1652,6 +1654,9 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         if (target === 'ambulance') {
           setAmbLat(la);
           setAmbLng(ln);
+        } else if (target === 'user') {
+          setPatientLat(la);
+          setPatientLng(ln);
         } else {
           setLat(la);
           setLng(ln);
@@ -1659,12 +1664,38 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         setLocatingGps(false);
       },
       (err) => {
-        setError(`GPS lookup failed (${err.message}). Please enter latitude & longitude manually.`);
+        if (target !== 'auto') {
+          setError(`GPS lookup failed (${err.message}). Please enter latitude & longitude manually.`);
+        }
         setLocatingGps(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   };
+
+  // Auto-capture real-world device GPS when registering a user or ambulance unit
+  useEffect(() => {
+    if (!isRegister || !navigator.geolocation) return;
+    if (defaultRole === 'ambulance' && (!ambLat || !ambLng)) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setAmbLat(prev => prev || pos.coords.latitude.toFixed(6));
+          setAmbLng(prev => prev || pos.coords.longitude.toFixed(6));
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    } else if (defaultRole === 'user' && (!patientLat || !patientLng)) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setPatientLat(prev => prev || pos.coords.latitude.toFixed(6));
+          setPatientLng(prev => prev || pos.coords.longitude.toFixed(6));
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+  }, [isRegister, defaultRole, ambLat, ambLng, patientLat, patientLng]);
 
   useEffect(() => {
     if (regQrCode) localStorage.setItem(`draft_${defaultRole}_regQrCode`, regQrCode);
@@ -1838,7 +1869,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
       } else if (defaultRole === 'user') {
         // Patient registration
         endpoint = '/api/auth/register-patient';
-        payload = { name: driverName, email, password, mobile: contactInfo, city: patientCity, abhaNumber: vehicleNo, abhaAddress, bloodGroup, allergies, chronicConditions, dob, gender, emergencyContactName, emergencyContactRelationship, emergencyContactPhone, insuranceProvider, policyNumber, groupNumber, consentToShareData };
+        payload = { name: driverName, email, password, mobile: contactInfo, city: patientCity, lat: patientLat || undefined, lng: patientLng || undefined, abhaNumber: vehicleNo, abhaAddress, bloodGroup, allergies, chronicConditions, dob, gender, emergencyContactName, emergencyContactRelationship, emergencyContactPhone, insuranceProvider, policyNumber, groupNumber, consentToShareData };
       } else {
         endpoint = '/api/auth/register-hospital';
         payload = { name: hospitalName, contactInfo: hospitalContact, address: hospAddress, lat, lng, totalBeds, icuBeds, ventilators, password, licenseNumber, departments, bayCapacity, adminEmail, traumaTier, accreditationId };
@@ -2137,7 +2168,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
               onClick={() => { setIsForgotPassword(false); setSentOtp(false); setError(''); setMessage(''); }}
               style={{ background: 'none', border: 'none', color: 'rgba(160,200,255,0.5)', fontSize: 11, cursor: 'pointer', marginTop: 4, textDecoration: 'underline' }}
             >
-              ← Back to Login
+              {t('auth.backToLogin')}
             </button>
           </form>
         ) : (
@@ -2145,8 +2176,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
             {/* Login / Register Toggle Tabs */}
             {defaultRole && defaultRole !== 'admin' && defaultRole !== 'family' && (
               <div style={{ display: 'flex', background: 'rgba(0,200,255,0.05)', borderRadius: 6, padding: 3, marginBottom: 20, border: '1px solid rgba(0,200,255,0.1)' }}>
-                <button type="button" onClick={() => setIsRegister(false)} style={{ flex: 1, padding: '8px 0', border: 'none', background: !isRegister ? 'rgba(0,200,255,0.15)' : 'none', color: !isRegister ? '#00c8ff' : 'rgba(160,200,255,0.6)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer', borderRadius: 4 }}>LOGIN</button>
-                <button type="button" onClick={() => setIsRegister(true)} style={{ flex: 1, padding: '8px 0', border: 'none', background: isRegister ? 'rgba(0,200,255,0.15)' : 'none', color: isRegister ? '#00c8ff' : 'rgba(160,200,255,0.6)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer', borderRadius: 4 }}>REGISTER NEW</button>
+                <button type="button" onClick={() => setIsRegister(false)} style={{ flex: 1, padding: '8px 0', border: 'none', background: !isRegister ? 'rgba(0,200,255,0.15)' : 'none', color: !isRegister ? '#00c8ff' : 'rgba(160,200,255,0.6)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer', borderRadius: 4 }}>{t('auth.login')}</button>
+                <button type="button" onClick={() => setIsRegister(true)} style={{ flex: 1, padding: '8px 0', border: 'none', background: isRegister ? 'rgba(0,200,255,0.15)' : 'none', color: isRegister ? '#00c8ff' : 'rgba(160,200,255,0.6)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer', borderRadius: 4 }}>{t('auth.registerNew')}</button>
               </div>
             )}
 
@@ -2205,12 +2236,12 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                       onClick={() => setIsForgotPassword(true)}
                       style={{ fontSize: 10, color: '#00c8ff', cursor: 'pointer', fontFamily: "'Share Tech Mono'" }}
                     >
-                      Forgot Password?
+                      {t('auth.forgotPassword')}
                     </span>
                   </div>
                 </div>
                 <button type="submit" disabled={loading} className="rl-btn-primary" style={{ width: '100%', marginTop: 8 }}>
-                  {loading ? 'AUTHENTICATING...' : 'ACCESS SYSTEM →'}
+                  {loading ? t('auth.authenticating') : t('auth.accessSystem')}
                 </button>
                 {defaultRole === 'user' && (
                   <button type="button" onClick={triggerGuestEmergencySOS} style={{ width: '100%', marginTop: 8, padding: '12px', background: 'linear-gradient(135deg, #ff3333, #aa0000)', border: '1px solid #ff4444', color: '#fff', borderRadius: 6, fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 0 15px rgba(255,0,0,0.3)', letterSpacing: '0.05em' }}>
@@ -2336,6 +2367,24 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <label style={{ fontSize: 9, color: '#00c8ff', fontFamily: "'Share Tech Mono'" }}>CITY / RESIDENTIAL LOCATION (FOR EMERGENCY MAP PIN)</label>
                       <input type="text" value={patientCity} onChange={(e) => setPatientCity(e.target.value)} placeholder="e.g. Mumbai, Bengaluru, Pune" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 6, border: '1px solid rgba(0,255,136,0.2)', background: 'rgba(0,255,136,0.04)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 9, color: '#00ff88', fontFamily: "'Share Tech Mono'" }}>DEVICE GPS COORDINATES (AUTO-CAPTURED)</span>
+                        <button type="button" onClick={() => captureRegistrationGps('user')} disabled={locatingGps} style={{ background: 'rgba(0,255,136,0.15)', border: '1px solid #00ff88', color: '#00ff88', padding: '4px 8px', borderRadius: 4, fontSize: 9, cursor: 'pointer', fontFamily: "'Share Tech Mono'" }}>
+                          {locatingGps ? 'LOCATING...' : '📍 USE CURRENT GPS'}
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', gap: 10 }}>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LATITUDE</label>
+                          <input type="text" value={patientLat} onChange={(e) => setPatientLat(e.target.value)} placeholder="Auto-fetched from device" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                        </div>
+                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <label style={{ fontSize: 9, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>LONGITUDE</label>
+                          <input type="text" value={patientLng} onChange={(e) => setPatientLng(e.target.value)} placeholder="Auto-fetched from device" className="rl-input" style={{ width: '100%', boxSizing: 'border-box' }} />
+                        </div>
+                      </div>
                     </div>
                     <div style={{ display: 'flex', gap: 10 }}>
                       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -2546,6 +2595,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
 
 /* ─── Ambulance Hub Landing Homepage (Pre-Auth) ────────────────────────── */
 function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
+  const { t } = useTranslation();
   const [ambulances, setAmbulances] = useState([]);
   const [loading, setLoading] = useState(true);
   const [regionCode, setRegionCode] = useState(() => detectDefaultCountryCode());
@@ -2607,7 +2657,7 @@ function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
             {COUNTRY_STANDARDS.map(c => <option key={c.code} value={c.code}>{c.flag} {c.code} ({c.ambulanceNumber})</option>)}
           </select>
           <button onClick={onBack} className="rl-btn-secondary rl-page-header-right" style={{ padding: '8px 14px', fontSize: 11 }}>
-            ← MAIN PORTAL
+            {t('portals.mainPortal')}
           </button>
         </div>
       </header>
@@ -2616,9 +2666,9 @@ function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
       <div style={{ display: 'flex', flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '28px 16px', zIndex: 1 }}>
         <div className="rl-card" style={{ width: '100%', maxWidth: 680, padding: '28px 24px', textAlign: 'center', border: '1px solid rgba(255,107,53,0.35)', background: 'rgba(15,8,4,0.92)' }}>
           <div style={{ fontSize: 48, marginBottom: 10 }}>📟</div>
-          <h2 style={{ fontFamily: "'Orbitron'", color: '#ff6b35', fontSize: 'clamp(17px, 3vw, 22px)', letterSpacing: '0.1em', margin: '0 0 10px' }}>PARAMEDIC DISPATCH COMMAND</h2>
+          <h2 style={{ fontFamily: "'Orbitron'", color: '#ff6b35', fontSize: 'clamp(17px, 3vw, 22px)', letterSpacing: '0.1em', margin: '0 0 10px' }}>{t('portals.ambulanceTitle')}</h2>
           <p style={{ color: 'rgba(255,200,180,0.78)', fontSize: 13.5, lineHeight: 1.55, marginBottom: 20 }}>
-            Real-time 10 km Uber-style dispatch queue, Bluetooth/BLE patient vitals telemetry, automated NEWS2 triage alerts, smart green-corridor signal preemption, and hospital rerouting.
+            {t('portals.ambulanceSubtitle')}
           </p>
 
           {/* 4-Step Operational Onboarding Pipeline */}
@@ -2638,10 +2688,10 @@ function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
 
           <div className="rl-two-btn-row" style={{ display: 'flex', gap: 14 }}>
             <button onClick={onLogin} className="rl-btn-primary" style={{ flex: 1, background: 'linear-gradient(135deg, #ff6b35 0%, #dd4b14 100%)', boxShadow: '0 4px 15px rgba(255,107,53,0.2)' }}>
-              DRIVER SIGN IN →
+              {t('portals.driverSignIn')}
             </button>
             <button onClick={onRegister} className="rl-btn-secondary" style={{ flex: 1, borderColor: '#ff6b35', color: '#ff6b35' }}>
-              REGISTER NEW UNIT
+              {t('portals.registerNewUnit')}
             </button>
           </div>
         </div>
@@ -2686,6 +2736,7 @@ function AmbulanceLandingHomepage({ onLogin, onRegister, onBack }) {
 
 /* ─── Hospital Unit Landing Homepage (Pre-Auth) ─────────────────────────── */
 function HospitalLandingHomepage({ onLogin, onRegister, onBack }) {
+  const { t } = useTranslation();
   const [hospitals, setHospitals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [regionCode, setRegionCode] = useState(() => detectDefaultCountryCode());
@@ -2747,7 +2798,7 @@ function HospitalLandingHomepage({ onLogin, onRegister, onBack }) {
             {COUNTRY_STANDARDS.map(c => <option key={c.code} value={c.code}>{c.flag} {c.code} ({c.ehrStandard})</option>)}
           </select>
           <button onClick={onBack} className="rl-btn-secondary rl-page-header-right" style={{ padding: '8px 14px', fontSize: 11 }}>
-            ← MAIN PORTAL
+            {t('portals.mainPortal')}
           </button>
         </div>
       </header>
@@ -2756,7 +2807,7 @@ function HospitalLandingHomepage({ onLogin, onRegister, onBack }) {
       <div style={{ display: 'flex', flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '28px 16px', zIndex: 1 }}>
         <div className="rl-card" style={{ width: '100%', maxWidth: 680, padding: '28px 24px', textAlign: 'center', border: '1px solid rgba(0,200,255,0.35)', background: 'rgba(4,10,24,0.92)' }}>
           <div style={{ fontSize: 48, marginBottom: 10 }}>🏢</div>
-          <h2 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', fontSize: 'clamp(17px, 3vw, 22px)', letterSpacing: '0.1em', margin: '0 0 10px' }}>HOSPITAL EMERGENCY COMMAND</h2>
+          <h2 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', fontSize: 'clamp(17px, 3vw, 22px)', letterSpacing: '0.1em', margin: '0 0 10px' }}>{t('portals.hospitalTitle')}</h2>
           <p style={{ color: 'rgba(160,200,255,0.78)', fontSize: 13.5, lineHeight: 1.55, marginBottom: 20 }}>
             Synchronize ER trauma bay capacity, assign attending clinicians, lock ICU/OT/blood-bank readiness live with inbound paramedics, and export HL7 FHIR R4 + {countryStd.privacyStandard} handover bundles.
           </p>
@@ -2778,10 +2829,10 @@ function HospitalLandingHomepage({ onLogin, onRegister, onBack }) {
 
           <div className="rl-two-btn-row" style={{ display: 'flex', gap: 14 }}>
             <button onClick={onLogin} className="rl-btn-primary" style={{ flex: 1, background: 'linear-gradient(135deg, #00c8ff 0%, #0072ff 100%)', boxShadow: '0 4px 15px rgba(0,200,255,0.2)' }}>
-              COMMAND SIGN IN →
+              {t('portals.commandSignIn')}
             </button>
             <button onClick={onRegister} className="rl-btn-secondary" style={{ flex: 1, borderColor: '#00c8ff', color: '#00c8ff' }}>
-              REGISTER CLINIC
+              {t('portals.registerClinic')}
             </button>
           </div>
         </div>
@@ -2821,6 +2872,7 @@ function HospitalLandingHomepage({ onLogin, onRegister, onBack }) {
 
 /* ─── RescueLink Landing Portal Homepage ──────────────────────────────── */
 function LandingHomepage({ onSelectRole }) {
+  const { t } = useTranslation();
   const [ambulances, setAmbulances] = useState([]);
   const [hospitals, setHospitals] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -2907,8 +2959,8 @@ function LandingHomepage({ onSelectRole }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 20 }}>✚</span>
           <div>
-            <div style={{ fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 800, color: '#00c8ff', letterSpacing: '0.1em' }}>RESCUELINK GLOBAL</div>
-            <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.55)', fontFamily: "'Share Tech Mono'" }}>GOLDEN-HOUR EMERGENCY INFRASTRUCTURE</div>
+            <div style={{ fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 800, color: '#00c8ff', letterSpacing: '0.1em' }}>{t('landing.brandTitle')}</div>
+            <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.55)', fontFamily: "'Share Tech Mono'" }}>{t('landing.brandSubtitle')}</div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -2967,10 +3019,10 @@ function LandingHomepage({ onSelectRole }) {
           textShadow: '0 0 20px rgba(0,200,255,0.6)',
           margin: '0 0 10px'
         }}>
-          RESCUELINK EMERGENCY CARE SYSTEM
+          {t('landing.heroTitle')}
         </h1>
         <p style={{ color: 'rgba(180,215,255,0.75)', fontSize: 13.5, maxWidth: 760, margin: '0 auto 18px', lineHeight: 1.5 }}>
-          Real-time emergency coordination linking <strong>Patients</strong>, <strong>Verified Ambulances (≤10 km)</strong>, <strong>Trauma Hospitals (≤20 km)</strong>, and <strong>City War Rooms</strong> with AI triage, smart traffic green-corridors, and HL7 FHIR R4 interoperability.
+          {t('landing.heroSubtitle')}
         </p>
 
         {/* Live Telemetry & Compliance Bar */}
@@ -2981,11 +3033,11 @@ function LandingHomepage({ onSelectRole }) {
           background: 'rgba(0,200,255,0.04)'
         }}>
           {[
-            ['VERIFIED FLEET', `${ambulances.length} UNITS`, '#ff6b35'],
-            ['TRAUMA CENTERS', `${hospitals.length} ONLINE`, '#00c8ff'],
-            ['ICU CAPACITY', `${totalIcuBeds} BEDS • ${totalVents} VENT`, '#00ff88'],
-            ['STANDARDS', `${countryStd.ehrStandard}`, '#a78bfa'],
-            ['COMPLIANCE', `${countryStd.privacyStandard}`, '#ffb800']
+            [t('landing.telemetryFleet'), `${ambulances.length} UNITS`, '#ff6b35'],
+            [t('landing.telemetryHospitals'), `${hospitals.length} ONLINE`, '#00c8ff'],
+            [t('landing.telemetryIcu'), `${totalIcuBeds} BEDS • ${totalVents} VENT`, '#00ff88'],
+            [t('landing.telemetryStandards'), `${countryStd.ehrStandard}`, '#a78bfa'],
+            [t('landing.telemetryCompliance'), `${countryStd.privacyStandard}`, '#ffb800']
           ].map(([label, val, color]) => (
             <div key={label} style={{ textAlign: 'center', padding: '4px 6px' }}>
               <div style={{ fontSize: 9, color: 'rgba(160,200,255,0.55)', letterSpacing: '0.14em', fontFamily: "'Share Tech Mono'" }}>{label}</div>
@@ -2997,11 +3049,11 @@ function LandingHomepage({ onSelectRole }) {
         {/* Gateways Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16, maxWidth: 1200, margin: '0 auto 36px' }}>
           {[
-            { role: 'user', emoji: '🧍', title: 'EMERGENCY SOS', desc: '1-Tap GPS dispatch, Multilingual Voice SOS, CPR Guide & Patient Account.', color: '#00ff88', badge: 'INSTANT / PATIENT' },
-            { role: 'ambulance', emoji: '🚑', title: 'PARAMEDIC HUB', desc: '10 km Uber-style dispatch, BLE vitals telemetry & smart ER routing.', color: '#ff6b35', badge: 'VEHICLE LOGIN' },
-            { role: 'hospital', emoji: '🏥', title: 'HOSPITAL COMMAND', desc: 'ER bed tracking, team lock, blood bank & FHIR clinical handovers.', color: '#00c8ff', badge: 'REG NO. LOGIN' },
-            { role: 'admin', emoji: '🏛️', title: 'WAR ROOM COMMAND', desc: 'Unit credential verification, authority edits, live dispatch & audit.', color: '#cc00ff', badge: 'GOVT / OPS' },
-            { role: 'family', emoji: '👨‍👩‍👧', title: 'FAMILY TRACKER', desc: 'Real-time ambulance route & live trauma vitals visibility link.', color: '#ffb800', badge: 'LIVE GUARDIAN' }
+            { role: 'user', emoji: '🧍', title: t('landing.gateways.user.title'), desc: t('landing.gateways.user.desc'), color: '#00ff88', badge: t('landing.gateways.user.badge') },
+            { role: 'ambulance', emoji: '🚑', title: t('landing.gateways.ambulance.title'), desc: t('landing.gateways.ambulance.desc'), color: '#ff6b35', badge: t('landing.gateways.ambulance.badge') },
+            { role: 'hospital', emoji: '🏥', title: t('landing.gateways.hospital.title'), desc: t('landing.gateways.hospital.desc'), color: '#00c8ff', badge: t('landing.gateways.hospital.badge') },
+            { role: 'admin', emoji: '🏛️', title: t('landing.gateways.admin.title'), desc: t('landing.gateways.admin.desc'), color: '#cc00ff', badge: t('landing.gateways.admin.badge') },
+            { role: 'family', emoji: '👨‍👩‍👧', title: t('landing.gateways.family.title'), desc: t('landing.gateways.family.desc'), color: '#ffb800', badge: t('landing.gateways.family.badge') }
           ].map(g => (
             <div key={g.role} onClick={() => onSelectRole(g.role)} className="rl-card rl-gateway-card" style={{
               width: '100%', padding: 22, cursor: 'pointer', display: 'flex', flexDirection: 'column',
@@ -3061,7 +3113,7 @@ function LandingHomepage({ onSelectRole }) {
           {/* Hospital Center capacity directory */}
           <div className="rl-card rl-directory-panel" style={{ padding: 22 }}>
             <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13.5, color: '#00c8ff', borderBottom: '1px solid rgba(0,200,255,0.3)', paddingBottom: 10, margin: '0 0 14px', letterSpacing: '0.08em' }}>
-              🏥 MEDICAL CENTER DIRECTORY ({filteredHosps.length})
+              🏥 {t('landing.hospitalDirectory')} ({filteredHosps.length})
             </h3>
             {loading ? (
               <div style={{ color: 'rgba(160,200,255,0.4)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>Pinging trauma databases...</div>

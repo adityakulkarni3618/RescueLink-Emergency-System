@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import LanguageSwitcher from './LanguageSwitcher';
 import LiveRouteMap from './LiveRouteMap';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import MassCasualtyPanel from './MassCasualtyPanel';
@@ -30,6 +32,7 @@ function KpiCard({ label, value, unit, color, icon }) {
 }
 
 export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onShowSecurity }) {
+  const { t } = useTranslation();
   const [ambulances, setAmbulances] = useState({});
   const [hospitals, setHospitals] = useState({});
   const [analyticsData, setAnalyticsData] = useState([]);
@@ -560,10 +563,11 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
       <div style={{ background: 'rgba(5,20,10,0.98)', borderBottom: '1px solid rgba(0,255,136,0.2)', padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12, minHeight: 62, height: 'auto', flexWrap: 'wrap', flexShrink: 0 }}>
         <div style={{ fontSize: 24 }}>🏛️</div>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 700, color: '#88ff88', letterSpacing: '0.08em' }}>GOVERNMENT WAR ROOM — CITY ADMINISTRATION</div>
-          <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.45)', fontFamily: "'Share Tech Mono'" }}>RESCUELINK ENTERPRISE v2.0 — FLEET COMMAND & AUTHORITY</div>
+          <div style={{ fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 700, color: '#88ff88', letterSpacing: '0.08em' }}>{t('nav.warRoomTitle')}</div>
+          <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.45)', fontFamily: "'Share Tech Mono'" }}>{t('nav.warRoomSubtitle')}</div>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <LanguageSwitcher compact />
           {[['USERS', connectedRoles.user, '0,255,136'], ['AMBULANCES', connectedRoles.ambulance, '255,107,53'], ['HOSPITALS', connectedRoles.hospital, '0,200,255']].map(([label, val, c]) => (
             <div key={label} style={{ textAlign: 'center', padding: '4px 10px', background: `rgba(${c},0.07)`, border: `1px solid rgba(${c},0.2)`, borderRadius: 6 }}>
               <div style={{ fontSize: 8, color: `rgba(${c},0.6)`, fontFamily: "'Orbitron'", letterSpacing: '0.08em' }}>{label}</div>
@@ -574,13 +578,13 @@ export default function WarRoom({ socket, connected, onLogout, onSwitchRole, onS
           {/* Action buttons embedded natively in the flex layout */}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 10px', fontSize: 10, borderColor: 'rgba(0,255,136,0.3)', color: '#00ff88' }}>
-              ROLE 🔄
+              {t('nav.role')} 🔄
             </button>
             <button onClick={onShowSecurity} className="rl-btn-secondary" style={{ height: 32, padding: '0 10px', fontSize: 10, borderColor: 'rgba(0,255,136,0.3)', color: '#00ff88' }}>
-              SECURITY 🛡️
+              {t('nav.security')} 🛡️
             </button>
             <button onClick={onLogout} className="rl-btn-primary" style={{ height: 32, padding: '0 10px', fontSize: 10, background: 'linear-gradient(135deg, #ff4444 0%, #cc0000 100%)', border: 'none', color: '#fff' }}>
-              LOGOUT ⏻
+              {t('nav.logout')} ⏻
             </button>
           </div>
         </div>
