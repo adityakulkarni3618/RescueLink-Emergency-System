@@ -916,6 +916,14 @@ const ambulances = {};
 const hospitals = {};
 const users = {};
 const activeRequests = {};
+const hospitalMatchingIntervals = {};
+
+function clearHospitalMatchingInterval(reqId) {
+  if (hospitalMatchingIntervals[reqId]) {
+    clearInterval(hospitalMatchingIntervals[reqId]);
+    delete hospitalMatchingIntervals[reqId];
+  }
+}
 
 // Initialize Vitals Bridge
 if (process.env.NODE_ENV !== 'test') {
@@ -2633,10 +2641,7 @@ io.on('connection', (socket) => {
       } catch (err) {
         console.error('[DB ERROR] Failed to update mission status on cancel:', err);
       }
-      if (req._hospitalMatchingInterval) {
-        clearInterval(req._hospitalMatchingInterval);
-        req._hospitalMatchingInterval = null;
-      }
+      clearHospitalMatchingInterval(reqId);
       io.to(`mission_${reqId}`).emit('mission-completed', { reqId, reason: 'cancelled_by_user' });
       io.emit('dispatch-offer-closed', { reqId, reason: 'REQUEST_CANCELLED' });
       if (Array.isArray(req.offeredHospitals) && req.offeredHospitals.length > 0) {
@@ -2964,8 +2969,8 @@ io.on('connection', (socket) => {
         initializeCorridorForRoute(req.id, route || []).catch(err => console.error('[PREEMPTION INIT ERROR]', err));
       }
 
-      if (req._hospitalMatchingInterval) clearInterval(req._hospitalMatchingInterval);
-      req._hospitalMatchingInterval = startHospitalMatchingAgent(req.id, io, activeRequests);
+      clearHospitalMatchingInterval(req.id);
+      hospitalMatchingIntervals[req.id] = startHospitalMatchingAgent(req.id, io, activeRequests);
     } else {
       if (!req.declinedAmbulanceIds) req.declinedAmbulanceIds = [];
       const unitKeys = [socket.id, ambulances[socket.id]?.unitId, ambulances[socket.id]?.vehicleNo, ambulances[socket.id]?.id].filter(Boolean);
@@ -2997,10 +3002,7 @@ io.on('connection', (socket) => {
     }
     socket.leave(`mission_${reqId}`);
 
-    if (req._hospitalMatchingInterval) {
-      clearInterval(req._hospitalMatchingInterval);
-      req._hospitalMatchingInterval = null;
-    }
+    clearHospitalMatchingInterval(reqId);
     cleanupSimulation(reqId);
 
     req._ambulanceAcceptLock = false;
@@ -3263,7 +3265,9 @@ io.on('connection', (socket) => {
         waitingList: req.waitingList
       });
 
-      hospitals[socket.id].isBusy = true;
+      if (hospitals[socket.id]) {
+        hospitals[socket.id].isBusy = true;
+      }
       io.to('admin_warroom').to('global_hospitals').emit('hospitals-update', hospitals);
       io.to('admin_warroom').emit('ambulances-update', getCombinedAmbulances());
 
@@ -3607,6 +3611,8 @@ io.on('connection', (socket) => {
     const { reqId } = data;
     const req = activeRequests[reqId];
     if (req) {
+      req.status = 'completed';
+      clearHospitalMatchingInterval(reqId);
       console.log(`[FINALIZE] Mission ${reqId} completed.`);
       
       // Calculate and log response time analytics
@@ -3677,6 +3683,7 @@ io.on('connection', (socket) => {
       }
       if (req.userSocket) io.to(req.userSocket).emit('mission-completed', { reqId });
 
+      clearHospitalMatchingInterval(reqId);
       cleanupSimulation(reqId);
 
       delete activeRequests[reqId];
@@ -3856,10 +3863,7 @@ io.on('connection', (socket) => {
           [socket.id, droppedUnit, ambulances[socket.id]?.id].filter(Boolean).forEach(k => {
             if (!req.cancelledAmbulanceIds.includes(k)) req.cancelledAmbulanceIds.push(k);
           });
-          if (req._hospitalMatchingInterval) {
-            clearInterval(req._hospitalMatchingInterval);
-            req._hospitalMatchingInterval = null;
-          }
+          clearHospitalMatchingInterval(req.id);
           cleanupSimulation(req.id);
           req._ambulanceAcceptLock = false;
           req.status = 'pending_ambulance';
@@ -3924,7 +3928,7 @@ io.on('connection', (socket) => {
 
       // --- GRACEFUL HANDOVER LOGIC ---
       Object.values(activeRequests).forEach(req => {
-        if (req.hospitalSocket === socket.id && req.status !== 'completed') {
+        if (req.hospitalSocket === socket.id && req.status !== 'completed' && req.status !== 'cancelled') {
           console.log(`[HANDOVER] Hospital dropped off! Re-broadcasting request ${req.id}`);
           req.status = 'advance_notice';
           req.hospitalSocket = null;
@@ -3939,8 +3943,12 @@ io.on('connection', (socket) => {
             }
           }
 
-          io.emit('hospital-disconnected', { reqId: req.id });
-          io.emit('incoming-hospital-request', { ...req });
+          io.to(`mission_${req.id}`).emit('hospital-disconnected', { reqId: req.id });
+          if (Array.isArray(req.offeredHospitals) && req.offeredHospitals.length > 0) {
+            req.offeredHospitals.forEach(hId => {
+              io.to(`hospital:${hId}`).emit('incoming-hospital-request', { ...req });
+            });
+          }
         }
       });
 
