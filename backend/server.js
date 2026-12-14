@@ -70,15 +70,21 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
-app.get('/health', (req, res) => {
+let isDbReady = false;
+
+const healthHandler = (req, res) => {
   const { APP_MODE } = require('./utils/config');
   res.json({
     status: 'HEALTHY',
+    dbReady: isDbReady,
     mode: APP_MODE,
     timestamp: new Date().toISOString(),
     system: 'RescueLink Emergency Care Coordination System'
   });
-});
+};
+
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
 
 app.get('/health/live', (req, res) => {
   res.json({ status: 'UP', timestamp: new Date().toISOString() });
@@ -4591,9 +4597,19 @@ io.on('connection', (newSocket) => {
 // Previously, server.listen() could start accepting sockets before activeRequests was hydrated.
 async function startServer() {
   const { APP_MODE } = require('./utils/config');
+  const PORT = process.env.PORT || 5000;
   try {
+    // Open HTTP/Socket listener immediately in non-test environments so Render/cloud health probes never time out during cold-start DB sync
+    if (process.env.NODE_ENV !== 'test' && !server.listening) {
+      server.listen(PORT, '0.0.0.0', () => {
+        console.log(`\n🚑  Emergency Care Server running on http://0.0.0.0:${PORT}`);
+        console.log(`📡  Socket.io ready for real-time connections\n`);
+      });
+    }
+
     // 1. Sync database (handles fallback to SQLite if Postgres is offline)
     await syncDatabase();
+    isDbReady = true;
     console.log('[ENTERPRISE DB] Persistence Layer Online');
 
     // ── Auto-bootstrap super admin (runs on every startup, safe upsert) ──
@@ -4807,13 +4823,14 @@ async function startServer() {
       console.error('[BOOT PRELOAD ERROR] Failed to preload entities from DB:', preloadErr.message);
     }
 
-    // 3. Open port to incoming connections
-    const PORT = process.env.PORT || 5000;
+    // 3. Ensure server is listening & start background dispatch monitor
     if (process.env.NODE_ENV !== 'test') {
-      server.listen(PORT, '0.0.0.0', () => {
-        console.log(`\n🚑  Emergency Care Server running on http://0.0.0.0:${PORT}`);
-        console.log(`📡  Socket.io ready for real-time connections\n`);
-      });
+      if (!server.listening) {
+        server.listen(PORT, '0.0.0.0', () => {
+          console.log(`\n🚑  Emergency Care Server running on http://0.0.0.0:${PORT}`);
+          console.log(`📡  Socket.io ready for real-time connections\n`);
+        });
+      }
 
       // Continuous backend agent: retry pending requests that had no units within 10 km
       const continuousDispatchMonitor = setInterval(async () => {
