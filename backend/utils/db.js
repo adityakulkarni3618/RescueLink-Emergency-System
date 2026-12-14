@@ -208,9 +208,9 @@ async function syncDatabase() {
     const runMigrations = require('../scripts/run-migrations');
     await runMigrations();
 
-    // 3. Ensure model structures sync safely across environments
+    // 3. Ensure model structures sync safely across environments (run heavy ALTER TABLE sync only when explicitly enabled)
     await sequelize.sync();
-    if (!useSqlite) {
+    if (!useSqlite && process.env.DB_ALTER_SYNC === 'true') {
       await EmergencyCorridor.sync({ alter: true });
       await Incident.sync({ alter: true });
       await Hospital.sync({ alter: true });

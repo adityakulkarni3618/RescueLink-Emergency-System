@@ -1433,9 +1433,66 @@ function MfaSetupScreen({ setupToken, pendingApproval = false, onComplete, onCan
   );
 }
 
+async function safeFetchJson(url, options = {}, timeoutMs = 25000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    const rawText = await res.text();
+    let data = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = { error: rawText && !rawText.trim().startsWith('<') ? rawText.slice(0, 140) : `HTTP ${res.status} (${res.statusText || 'Unexpected server response'})` };
+    }
+    return { res, data };
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error('Server request timed out (cloud backend may be waking up from sleep). Please wait 10-20s and retry.');
+    }
+    throw new Error(err.message || 'Unable to reach backend server. Please check network or server URL.');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /* ─── Login & Registration Screen Component with 2FA ───────────────────── */
 function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onClose, defaultIsRegister }) {
   const { t } = useTranslation();
+  const [serverStatus, setServerStatus] = useState('checking'); // 'checking' | 'online' | 'waking' | 'offline'
+  const [guestLoading, setGuestLoading] = useState(false);
+
+  const checkServerHealth = async () => {
+    setServerStatus('checking');
+    const urls = [`${SERVER_URL}/api/health`, `${SERVER_URL}/health`];
+    for (const u of urls) {
+      try {
+        const { res } = await safeFetchJson(u, { method: 'GET' }, 12000);
+        if (res.ok) {
+          setServerStatus('online');
+          return true;
+        }
+      } catch {
+        // try fallback URL
+      }
+    }
+    setServerStatus('waking');
+    try {
+      const { res } = await safeFetchJson(`${SERVER_URL}/api/health`, { method: 'GET' }, 25000);
+      if (res.ok) {
+        setServerStatus('online');
+        return true;
+      }
+    } catch {
+      // handled below
+    }
+    setServerStatus('offline');
+    return false;
+  };
+
+  useEffect(() => {
+    checkServerHealth();
+  }, []);
   const [isRegister, setIsRegister] = useState(() => {
     const saved = localStorage.getItem(`draft_${defaultRole}_isRegister`);
     return saved !== null ? saved === 'true' : (defaultIsRegister || false);
@@ -1716,12 +1773,11 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
     setMessage('');
     setLoading(true);
     try {
-      const res = await fetch(`${SERVER_URL}/api/auth/request-otp`, {
+      const { res, data } = await safeFetchJson(`${SERVER_URL}/api/auth/request-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ method: recoveryMethod, contact: recoveryContact })
       });
-      const data = await res.json();
       if (res.ok) {
         setSentOtp(true);
         const codeHint = data.devOtp || data.mockOtp;
@@ -1730,7 +1786,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         setError(data.error || 'Failed to send verification code');
       }
     } catch (err) {
-      setError('Connection to auth server failed');
+      setError(err.message || 'Connection to auth server failed');
     } finally {
       setLoading(false);
     }
@@ -1742,12 +1798,11 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
     setMessage('');
     setLoading(true);
     try {
-      const res = await fetch(`${SERVER_URL}/api/auth/reset-password-otp`, {
+      const { res, data } = await safeFetchJson(`${SERVER_URL}/api/auth/reset-password-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ method: recoveryMethod, contact: recoveryContact, otp: otpCode, newPassword, resetMfa: resetMfaOnReset })
       });
-      const data = await res.json();
       if (res.ok) {
         setMessage(data.message || 'Password updated successfully! Redirecting to login...');
         setTimeout(() => {
@@ -1764,7 +1819,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         setError(data.error || 'Password reset failed');
       }
     } catch (err) {
-      setError('Connection to auth server failed');
+      setError(err.message || 'Connection to auth server failed');
     } finally {
       setLoading(false);
     }
@@ -1779,12 +1834,11 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
       const payload = email.includes('@')
         ? { email, password, role: defaultRole }
         : { id: email, password, role: defaultRole };
-      const response = await fetch(`${SERVER_URL}/api/auth/login`, {
+      const { res: response, data } = await safeFetchJson(`${SERVER_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
-      const data = await response.json();
+      }, 28000);
 
       if (response.status === 403 && data.requiresMfaSetup) {
         if (onMfaSetup) {
@@ -1795,7 +1849,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
       }
 
       if (!response.ok) {
-        throw new Error(data.error || 'Login failed');
+        throw new Error(data.error || `Login failed (HTTP ${response.status})`);
       }
 
       if (data.requiresMFA) {
@@ -1841,6 +1895,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         return;
       }
 
+      setServerStatus('online');
       onLoginSuccess(viewRole, data.token, data.user);
     } catch (err) {
       setError(err.message || 'Invalid credentials');
@@ -1875,13 +1930,12 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         payload = { name: hospitalName, contactInfo: hospitalContact, address: hospAddress, lat, lng, totalBeds, icuBeds, ventilators, password, licenseNumber, departments, bayCapacity, adminEmail, traumaTier, accreditationId };
       }
 
-      const res = await fetch(`${SERVER_URL}${endpoint}`, {
+      const { res, data } = await safeFetchJson(`${SERVER_URL}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Registration failed');
+      }, 28000);
+      if (!res.ok) throw new Error(data.error || `Registration failed (HTTP ${res.status})`);
 
       setRegQrCode(data.qrCode);
       setRegTempSecret(data.tempSecret);
@@ -1915,25 +1969,23 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
             : `${hospitalName.replace(/\s+/g, '').toLowerCase()}@rescuelink.com`;
           payload = { email: finalEmail, password };
         }
-        const dummyTokenResponse = await fetch(`${SERVER_URL}/api/auth/login`, {
+        const { data: loginData } = await safeFetchJson(`${SERVER_URL}/api/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
-        });
-        const loginData = await dummyTokenResponse.json();
+        }, 25000);
         setupToken = loginData.setupToken;
       }
       if (!setupToken) throw new Error('Failed to retrieve setup token');
 
-      const resEnable = await fetch(`${SERVER_URL}/api/mfa/enable`, {
+      const { res: resEnable, data: enableData } = await safeFetchJson(`${SERVER_URL}/api/mfa/enable`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${setupToken}`
         },
         body: JSON.stringify({ code: regVerifyCode, tempSecret: regTempSecret })
-      });
-      const enableData = await resEnable.json();
+      }, 25000);
       if (!resEnable.ok) throw new Error(enableData.error || 'Failed to verify 2FA token');
 
       const requiresAdminApproval = regStatus === 'PENDING_APPROVAL' || defaultRole === 'ambulance' || defaultRole === 'hospital';
@@ -1970,26 +2022,25 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
     const promptedName = window.prompt("Please enter your name (Optional):", "Guest SOS Patient");
 
     setError('');
-    setLoading(true);
+    setGuestLoading(true);
     try {
-      const response = await fetch(`${SERVER_URL}/api/auth/guest-emergency`, {
+      const { res: response, data } = await safeFetchJson(`${SERVER_URL}/api/auth/guest-emergency`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: cleanPhone, name: promptedName })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Guest login failed');
+      }, 25000);
+      if (!response.ok) throw new Error(data.error || `Guest dispatch unavailable (HTTP ${response.status})`);
 
       sessionStorage.setItem('rescuelink_token', data.token);
       sessionStorage.setItem('rescuelink_user', JSON.stringify(data.user));
       sessionStorage.setItem('guest_auto_sos', 'true'); // Flag to auto-trigger dispatch on dashboard load
       localStorage.removeItem('rescuelink_token');
       localStorage.removeItem('rescuelink_user');
-      onLoginSuccess('user', data.token);
+      onLoginSuccess('user', data.token, data.user);
     } catch (err) {
       setError(err.message || 'Failed to establish guest session');
     } finally {
-      setLoading(false);
+      setGuestLoading(false);
     }
   };
 
@@ -2007,9 +2058,29 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
         <h2 style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 22, color: '#00c8ff', textAlign: 'center', marginBottom: 4, letterSpacing: '0.1em' }}>
           {defaultRole ? `${defaultRole.toUpperCase()} GATEWAY` : 'RESCUELINK GATEWAY'}
         </h2>
-        <p style={{ textAlign: 'center', color: 'rgba(160,200,255,0.4)', fontSize: 10, letterSpacing: '0.15em', marginBottom: 20, fontFamily: "'Share Tech Mono'" }}>
+        <p style={{ textAlign: 'center', color: 'rgba(160,200,255,0.4)', fontSize: 10, letterSpacing: '0.15em', marginBottom: 10, fontFamily: "'Share Tech Mono'" }}>
           SECURE PROTOCOL ACCESS
         </p>
+
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+          marginBottom: 16, padding: '6px 10px', borderRadius: 6,
+          background: serverStatus === 'online' ? 'rgba(0,255,136,0.08)' : serverStatus === 'offline' ? 'rgba(255,68,68,0.1)' : 'rgba(255,184,0,0.08)',
+          border: `1px solid ${serverStatus === 'online' ? 'rgba(0,255,136,0.3)' : serverStatus === 'offline' ? 'rgba(255,68,68,0.35)' : 'rgba(255,184,0,0.35)'}`,
+          fontSize: 10, fontFamily: "'Share Tech Mono'"
+        }}>
+          <span style={{ color: serverStatus === 'online' ? '#00ff88' : serverStatus === 'offline' ? '#ff8888' : '#ffd166' }}>
+            {serverStatus === 'online' && '🟢 CLOUD BACKEND ONLINE'}
+            {serverStatus === 'checking' && '🟡 CONNECTING TO BACKEND SERVER...'}
+            {serverStatus === 'waking' && '🟡 WAKING RENDER SERVER (~20-40s COLD START)...'}
+            {serverStatus === 'offline' && '🔴 BACKEND SERVER UNREACHABLE / TIMED OUT'}
+          </span>
+          {serverStatus !== 'online' && serverStatus !== 'checking' && (
+            <button type="button" onClick={checkServerHealth} style={{ padding: '2px 8px', minHeight: 22, fontSize: 9, background: 'rgba(0,200,255,0.15)', border: '1px solid #00c8ff', color: '#00c8ff', borderRadius: 4, cursor: 'pointer' }}>
+              RETRY
+            </button>
+          )}
+        </div>
 
         {error && (
           <div style={{ padding: 10, background: 'rgba(255,50,50,0.1)', border: '1px solid rgba(255,50,50,0.4)', borderRadius: 6, color: '#ff8888', marginBottom: 16, fontSize: 12, textAlign: 'center', fontFamily: "'Share Tech Mono'" }}>{error}</div>
@@ -2244,8 +2315,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                   {loading ? t('auth.authenticating') : t('auth.accessSystem')}
                 </button>
                 {defaultRole === 'user' && (
-                  <button type="button" onClick={triggerGuestEmergencySOS} style={{ width: '100%', marginTop: 8, padding: '12px', background: 'linear-gradient(135deg, #ff3333, #aa0000)', border: '1px solid #ff4444', color: '#fff', borderRadius: 6, fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 0 15px rgba(255,0,0,0.3)', letterSpacing: '0.05em' }}>
-                    🚨 {t('sos.guestEmergencyDispatch')}
+                  <button type="button" disabled={guestLoading} onClick={triggerGuestEmergencySOS} style={{ width: '100%', marginTop: 8, padding: '12px', background: 'linear-gradient(135deg, #ff3333, #aa0000)', border: '1px solid #ff4444', color: '#fff', borderRadius: 6, fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', cursor: guestLoading ? 'wait' : 'pointer', boxShadow: '0 0 15px rgba(255,0,0,0.3)', letterSpacing: '0.05em' }}>
+                    {guestLoading ? '⏳ STARTING EMERGENCY DISPATCH...' : `🚨 ${t('sos.guestEmergencyDispatch')}`}
                   </button>
                 )}
               </form>
@@ -3646,9 +3717,9 @@ export default function App() {
 
   // Cold start warm-up: Ping the Render backend directly on page load to initiate wake-up sequence
   useEffect(() => {
-    fetch(`${API_BASE_URL}/health`)
-      .then(res => res.json())
-      .then(data => console.log('[SERVER WARM-UP] Render server active:', data))
+    fetch(`${API_BASE_URL}/api/health`)
+      .then(res => (res.ok ? res.json() : fetch(`${API_BASE_URL}/health`).then(r => r.json())))
+      .then(data => console.log('[SERVER WARM-UP] Backend active:', data))
       .catch(err => console.warn('[SERVER WARM-UP] Warm-up ping initiated:', err.message));
   }, []);
 
@@ -3732,6 +3803,11 @@ export default function App() {
   const handleLoginSuccess = (viewRole, userToken, user) => {
     setToken(userToken);
     setRole(viewRole);
+    setLoginTargetRole(null);
+    setIsRegisterMode(false);
+    setMfaSetupToken(null);
+    setMfaSetupPendingApproval(false);
+    setMfaVerifyToken(null);
     sessionStorage.setItem('rescueLinkRole', viewRole);
     sessionStorage.setItem('rescuelink_token', userToken);
     if (user) {
@@ -3740,7 +3816,6 @@ export default function App() {
     localStorage.removeItem('rescuelink_token');
     localStorage.removeItem('rescuelink_user');
     localStorage.removeItem('rescueLinkRole');
-    setMfaVerifyToken(null);
     window.location.hash = viewRole;
   };
 
