@@ -5,7 +5,11 @@ const path = require('path');
 
 // Authoritative Database Connection: Uses process.env.DATABASE_URL or SQLite for local tests
 let useSqlite = process.env.NODE_ENV === 'test';
-const databaseUrl = process.env.DATABASE_URL;
+const rawDatabaseUrl = process.env.DATABASE_URL ? String(process.env.DATABASE_URL).trim() : '';
+const databaseUrl = rawDatabaseUrl
+  .replace(/^DATABASE_URL\s*=\s*/i, '')
+  .replace(/^['"]|['"]$/g, '')
+  .trim();
 const dbHost = process.env.DB_HOST || 'localhost';
 const dbPort = process.env.DB_PORT || 5432;
 const sqliteStoragePath = path.resolve(__dirname, '../data/rescuelink.sqlite');
