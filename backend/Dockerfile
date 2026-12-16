@@ -1,12 +1,12 @@
 # Production Dockerfile for Backend Service
-FROM node:18-slim AS builder
+FROM node:22-slim AS builder
 
 WORKDIR /usr/src/app
 
 COPY package*.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+RUN npm install --omit=dev --omit=optional --no-audit --no-fund
 
-FROM node:18-slim
+FROM node:22-slim
 
 WORKDIR /usr/src/app
 
