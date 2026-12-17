@@ -62,6 +62,19 @@ test.describe('RescueLink E2E Emergency Journey (SQLite)', () => {
       await guestPage.getByRole('button', { name: /GUEST EMERGENCY DISPATCH/i }).click();
       await expect(guestPage.locator('body')).toContainText(/Searching|SOS|Emergency|Dispatch/i, { timeout: 20000 });
 
+      console.log('[E2E] Step 3b: Verify Guest quick-menu drawer & 2D/3D corridor toggle');
+      const quickMenuBtn = guestPage.getByRole('button', { name: 'Toggle quick menu' });
+      await expect(quickMenuBtn).toBeVisible({ timeout: 10000 });
+      await quickMenuBtn.click();
+      await expect(guestPage.getByText(/HIDE EMERGENCY SIDEBAR/i)).toBeVisible({ timeout: 5000 });
+      await quickMenuBtn.click();
+
+      const view3dBtn = guestPage.getByRole('button', { name: /3D ROAD TWIN/i });
+      await expect(view3dBtn).toBeVisible({ timeout: 10000 });
+      await view3dBtn.click();
+      await expect(guestPage.getByText(/3D LIVE TRAFFIC ROAD CORRIDOR|3D GREEN CORRIDOR|3D ROAD CORRIDOR TELEMETRY ACTIVE/i)).toBeVisible({ timeout: 25000 });
+      await guestPage.getByRole('button', { name: /2D MAP/i }).click();
+
       console.log('[E2E] Step 4: Ambulance ACCEPT DISPATCH');
       const acceptDispatchBtn = ambPage.getByRole('button', { name: /ACCEPT DISPATCH/i });
       await expect(acceptDispatchBtn).toBeVisible({ timeout: 20000 });
@@ -78,10 +91,21 @@ test.describe('RescueLink E2E Emergency Journey (SQLite)', () => {
       await hospPage.getByRole('button', { name: /CONFIRM TEAM & ADMIT/i }).click();
       await expect(hospPage.locator('body')).toContainText(/Dr\. E2E Physician|EN ROUTE|VITALS|HANDOVER/i, { timeout: 15000 });
 
-      console.log('[E2E] Step 6: Ambulance status updates');
+      console.log('[E2E] Step 6: Ambulance status updates & on-scene intake');
       const arrivalBtn = ambPage.getByRole('button', { name: /SIGNAL ARRIVAL AT SITE/i });
       await expect(arrivalBtn).toBeVisible({ timeout: 15000 });
       await arrivalBtn.click();
+
+      const submitIntakeBtn = ambPage.getByRole('button', { name: /SUBMIT INTAKE, MATCH CAPABLE HOSPITAL/i });
+      await expect(submitIntakeBtn).toBeVisible({ timeout: 15000 });
+      await submitIntakeBtn.click();
+      await expect(ambPage.getByText(/CONTINUOUS CLINICAL, BLOOD/i)).toBeVisible({ timeout: 15000 });
+
+      // Dismiss CustomAlert overlay ("ACKNOWLEDGE") before clicking sidebar navigation
+      const ackBtn = ambPage.getByRole('button', { name: /ACKNOWLEDGE/i });
+      if (await ackBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+        await ackBtn.click();
+      }
 
       await ambPage.getByText('PATIENT VITALS').click();
 
