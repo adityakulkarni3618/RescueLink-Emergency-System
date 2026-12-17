@@ -4,7 +4,7 @@ import LanguageSwitcher from './LanguageSwitcher';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import VideoCall from './VideoCall';
 import { showAlert } from '../utils/alert';
-import { offlineQueue } from '../utils/IndexedDBBridge';
+import { offlineQueue, intakeOfflineQueue } from '../utils/IndexedDBBridge';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import PhysiologicalWaveforms from './PhysiologicalWaveforms';
@@ -1377,6 +1377,9 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
     socket.on('onscene-intake:confirmed', (data) => {
       if (!data) return;
       setIntakeSubmitted(true);
+      if (data.reqId) {
+        intakeOfflineQueue.dequeue(`intake_${data.reqId}`).catch(() => {});
+      }
       if (Array.isArray(data.clinicalGuidance)) setClinicalGuidance(data.clinicalGuidance);
       if (Array.isArray(data.bloodBanks)) setBloodBanks(data.bloodBanks);
       if (data.assignedHospital) {
@@ -1544,6 +1547,10 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
           const items = await offlineQueue.getAll();
           for (const item of items) {
             socket.emit('vitals-update', item);
+          }
+          const queuedIntakes = await intakeOfflineQueue.getAll();
+          for (const intakeItem of queuedIntakes) {
+            socket.emit('submit-onscene-intake', intakeItem);
           }
         } catch (err) {
           console.warn('[IndexedDB Sync Error]', err);
@@ -3617,8 +3624,9 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                       <button
                         type="button"
                         onClick={() => {
-                          if (!socket || !assignedUser) return;
-                          socket.emit('submit-onscene-intake', {
+                          if (!assignedUser) return;
+                          const intakePayload = {
+                            intakeKey: `intake_${assignedUser.id}`,
                             reqId: assignedUser.id,
                             triage: onSceneTriage,
                             patientUpdates: {
@@ -3629,9 +3637,15 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                               issue: onSceneTriage.emergencyType
                             },
                             autoAttachBestHospital: true
-                          });
+                          };
+                          intakeOfflineQueue.enqueue(intakePayload).catch(() => {});
+                          if (socket && connected && !isOfflineRef.current) {
+                            socket.emit('submit-onscene-intake', intakePayload);
+                            showAlert('🏥 On-Scene Intake sent! Best-fit verified hospital attached & continuous sync enabled.');
+                          } else {
+                            showAlert('📶 Dead-zone detected: On-Scene Intake saved offline and will auto-sync on reconnect.');
+                          }
                           setIntakeSubmitted(true);
-                          showAlert('🏥 On-Scene Intake sent! Best-fit verified hospital attached & continuous sync enabled.');
                         }}
                         style={{
                           width: '100%', padding: '10px 14px', borderRadius: 6, border: 'none', cursor: 'pointer',

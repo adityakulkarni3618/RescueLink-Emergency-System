@@ -86,6 +86,7 @@ class IndexedDBBridge {
 // This prevents Webpack TDZ crash when this module is part of a circular import chain
 let _offlineQueue = null;
 let _mapTilesCache = null;
+let _intakeQueue = null;
 
 export const offlineQueue = {
   enqueue: (...args) => { if (!_offlineQueue) _offlineQueue = new IndexedDBBridge(); return _offlineQueue.enqueue(...args); },
@@ -93,6 +94,14 @@ export const offlineQueue = {
   getAll: (...args) => { if (!_offlineQueue) _offlineQueue = new IndexedDBBridge(); return _offlineQueue.getAll(...args); },
   dequeue: (...args) => { if (!_offlineQueue) _offlineQueue = new IndexedDBBridge(); return _offlineQueue.dequeue(...args); },
   clear: (...args) => { if (!_offlineQueue) _offlineQueue = new IndexedDBBridge(); return _offlineQueue.clear(...args); },
+};
+
+export const intakeOfflineQueue = {
+  enqueue: (...args) => { if (!_intakeQueue) _intakeQueue = new IndexedDBBridge('RescueLinkIntakeOffline', 'intake_queue', 'intakeKey'); return _intakeQueue.enqueue(...args); },
+  get: (...args) => { if (!_intakeQueue) _intakeQueue = new IndexedDBBridge('RescueLinkIntakeOffline', 'intake_queue', 'intakeKey'); return _intakeQueue.get(...args); },
+  getAll: (...args) => { if (!_intakeQueue) _intakeQueue = new IndexedDBBridge('RescueLinkIntakeOffline', 'intake_queue', 'intakeKey'); return _intakeQueue.getAll(...args); },
+  dequeue: (...args) => { if (!_intakeQueue) _intakeQueue = new IndexedDBBridge('RescueLinkIntakeOffline', 'intake_queue', 'intakeKey'); return _intakeQueue.dequeue(...args); },
+  clear: (...args) => { if (!_intakeQueue) _intakeQueue = new IndexedDBBridge('RescueLinkIntakeOffline', 'intake_queue', 'intakeKey'); return _intakeQueue.clear(...args); },
 };
 
 export const mapTilesCache = {
