@@ -1898,6 +1898,53 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
   const [activeTab, setActiveTab] = useState('triage'); // triage, er_queue, blood_bank, insurance, mass_casualty
   const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 900 : true));
   const [fhirPreviewData, setFhirPreviewData] = useState(null);
+  const [hospitalBloodInventory, setHospitalBloodInventory] = useState({
+    'O+': 0, 'O-': 0, 'A+': 0, 'A-': 0, 'B+': 0, 'B-': 0, 'AB+': 0, 'AB-': 0
+  });
+  const [bloodInvSaving, setBloodInvSaving] = useState(false);
+
+  const resolvedHospId = authHospital?.id || authHospital?.hospitalId;
+  useEffect(() => {
+    if (!resolvedHospId || !isAuthenticated) return;
+    const token = sessionStorage.getItem('rescuelink_token');
+    fetch(`${API_BASE_URL}/api/hospitals/${resolvedHospId}/blood-inventory`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (data?.inventory) {
+          setHospitalBloodInventory(prev => ({ ...prev, ...data.inventory }));
+        }
+      })
+      .catch(() => {});
+  }, [resolvedHospId, isAuthenticated]);
+
+  const handleSaveBloodInventory = async () => {
+    if (!resolvedHospId) return;
+    setBloodInvSaving(true);
+    try {
+      const token = sessionStorage.getItem('rescuelink_token');
+      const res = await fetch(`${API_BASE_URL}/api/hospitals/${resolvedHospId}/blood-inventory`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ inventory: hospitalBloodInventory })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.inventory) setHospitalBloodInventory(prev => ({ ...prev, ...data.inventory }));
+        showAlert('✅ Hospital On-Site Blood Bank Inventory updated & synced for dispatch matching!');
+      } else {
+        showAlert('Failed to save blood bank inventory.');
+      }
+    } catch {
+      showAlert('Network error saving blood inventory.');
+    } finally {
+      setBloodInvSaving(false);
+    }
+  };
   useEffect(() => {
     const rawLat = authHospital?.lat ?? authHospital?.latitude;
     const rawLng = authHospital?.lng ?? authHospital?.longitude;
@@ -4888,7 +4935,47 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
               )}
 
               {activeTab === 'blood_bank' && (
-                <div style={{ flex: 1, padding: 24, overflowY: 'auto' }}>
+                <div style={{ flex: 1, padding: 24, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  <div style={{ background: 'rgba(5,20,45,0.88)', border: '1px solid rgba(255,68,68,0.35)', borderRadius: 12, padding: 18 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
+                      <div>
+                        <div style={{ fontFamily: "'Orbitron'", fontSize: 13, color: '#ff6b6b', fontWeight: 900 }}>
+                          🩸 HOSPITAL ON-SITE BLOOD BANK INVENTORY (LIVE MATCHING STOCK)
+                        </div>
+                        <div style={{ fontSize: 11, color: 'rgba(180,210,255,0.7)', marginTop: 2 }}>
+                          Ambulances &amp; the On-Scene Triage Agent prioritize hospitals with matching blood units in stock.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={bloodInvSaving}
+                        onClick={handleSaveBloodInventory}
+                        className="rl-btn-primary"
+                        style={{ padding: '8px 16px', fontSize: 10 }}
+                      >
+                        {bloodInvSaving ? 'SAVING...' : '💾 SAVE BLOOD INVENTORY'}
+                      </button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 10 }}>
+                      {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map(bg => (
+                        <div key={bg} style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: 10 }}>
+                          <div style={{ fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', color: '#ff6b6b', marginBottom: 6 }}>{bg} Units</div>
+                          <input
+                            type="number"
+                            min="0"
+                            max="500"
+                            value={hospitalBloodInventory[bg] ?? 0}
+                            onChange={(e) => setHospitalBloodInventory(prev => ({
+                              ...prev,
+                              [bg]: Math.max(0, parseInt(e.target.value, 10) || 0)
+                            }))}
+                            className="rl-input"
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', textAlign: 'center' }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                   <BloodEmergencyNetwork socket={socket} userLocation={hospitalGps} />
                 </div>
               )}

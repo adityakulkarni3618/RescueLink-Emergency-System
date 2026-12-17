@@ -92,6 +92,11 @@ module.exports = (sequelize) => {
     push_subscription: {
       type: DataTypes.TEXT,
       allowNull: true
+    },
+    blood_inventory: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      defaultValue: '{}'
     }
   }, {
     tableName: 'hospitals',
