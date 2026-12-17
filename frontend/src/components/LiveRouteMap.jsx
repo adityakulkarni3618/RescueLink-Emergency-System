@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import ThreeDAmbulanceCorridor from './ThreeDAmbulanceCorridor';
+
+const ThreeDAmbulanceCorridor = lazy(() => import('./ThreeDAmbulanceCorridor'));
 
 // Helper to check for valid latitude and longitude
 const isValidLatLng = (loc) => {
@@ -469,21 +470,33 @@ export default function LiveRouteMap({
 
       {viewMode === '3d' && (
         <div style={{ position: 'absolute', inset: 0, zIndex: 900 }}>
-          <ThreeDAmbulanceCorridor
-            routeGeometry={routeGeometry}
-            routeToPatient={routeToPatient}
-            routeToHospital={routeToHospital}
-            ambulancePosition={ambulancePosition}
-            originMarker={originMarker}
-            destinationMarker={destinationMarker}
-            junctions={junctions}
-            incidents={incidents}
-            extraAmbulances={extraAmbulances}
-            extraHospitals={extraHospitals}
-            greenCorridorActive={greenCorridorActive}
-            theme={theme}
-            mode={mode}
-          />
+          <Suspense
+            fallback={(
+              <div style={{
+                width: '100%', height: '100%', minHeight: 350, background: '#040b18',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                color: '#00c8ff', fontFamily: "'Orbitron'", fontSize: 11
+              }}>
+                🧊 LOADING 3D CORRIDOR ENGINE...
+              </div>
+            )}
+          >
+            <ThreeDAmbulanceCorridor
+              routeGeometry={routeGeometry}
+              routeToPatient={routeToPatient}
+              routeToHospital={routeToHospital}
+              ambulancePosition={ambulancePosition}
+              originMarker={originMarker}
+              destinationMarker={destinationMarker}
+              junctions={junctions}
+              incidents={incidents}
+              extraAmbulances={extraAmbulances}
+              extraHospitals={extraHospitals}
+              greenCorridorActive={greenCorridorActive}
+              theme={theme}
+              mode={mode}
+            />
+          </Suspense>
         </div>
       )}
 

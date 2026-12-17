@@ -2895,7 +2895,8 @@ io.on('connection', (socket) => {
       const origin = req.ambulanceLocation || req.userLocation;
       const ranked = await rankHospitals(parseFloat(origin.lat), parseFloat(origin.lng), {
         excludeHospitalIds: req.declinedHospitalIds || [],
-        criticalNeeds: req.onSceneTriage.criticalNeeds || []
+        criticalNeeds: req.onSceneTriage.criticalNeeds || [],
+        bloodGroup: req.patientDetails?.bloodGroup || req.onSceneTriage?.bloodGroup || ''
       });
       const recs = ranked.map(serializeHospitalRecommendation);
       const recPayload = { missionId: reqId, radiusKm: MAX_HOSPITAL_RADIUS_KM, top: recs, hospitals: recs };

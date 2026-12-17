@@ -630,6 +630,71 @@ router.put('/:id/beds', verifyToken(['hospital_admin', 'doctor', 'city_admin']),
   }
 });
 
+const STANDARD_BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
+
+function parseBloodInventory(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * @route GET /api/hospitals/:id/blood-inventory
+ * @desc Get blood bank unit inventory for a verified hospital
+ */
+router.get('/:id/blood-inventory', verifyToken(['hospital_admin', 'doctor', 'paramedic', 'city_admin']), async (req, res) => {
+  try {
+    const hospital = await Hospital.findByPk(req.params.id);
+    if (!hospital) {
+      return res.status(404).json({ error: 'Hospital not found' });
+    }
+    const existing = parseBloodInventory(hospital.blood_inventory);
+    const inventory = {};
+    for (const bg of STANDARD_BLOOD_GROUPS) {
+      inventory[bg] = Number.isFinite(Number(existing[bg])) ? Math.max(0, Number(existing[bg])) : 0;
+    }
+    inventory.updatedAt = existing.updatedAt || null;
+    return res.json({ hospitalId: hospital.id, hospitalName: hospital.name, inventory });
+  } catch (err) {
+    console.error('[HOSPITALS API] Get blood inventory error:', err.message);
+    return res.status(500).json({ error: 'Failed to fetch blood inventory' });
+  }
+});
+
+/**
+ * @route PUT /api/hospitals/:id/blood-inventory
+ * @desc Update verified hospital on-site blood bank unit inventory (Hospital owner or City Admin only)
+ */
+router.put('/:id/blood-inventory', verifyToken(['hospital_admin', 'doctor', 'city_admin']), async (req, res) => {
+  if (!canAccessHospital(req.user, req.params.id)) {
+    return res.status(403).json({ error: 'Access denied: Cannot update blood inventory of another hospital' });
+  }
+  const incoming = req.body?.inventory || req.body || {};
+  try {
+    const hospital = await Hospital.findByPk(req.params.id);
+    if (!hospital) {
+      return res.status(404).json({ error: 'Hospital not found' });
+    }
+    const sanitized = { updatedAt: new Date().toISOString() };
+    for (const bg of STANDARD_BLOOD_GROUPS) {
+      const val = Number(incoming[bg]);
+      sanitized[bg] = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+    }
+    hospital.blood_inventory = JSON.stringify(sanitized);
+    await hospital.save();
+    try { await cache.del(ALL_HOSPITALS_CACHE_KEY); } catch {}
+    return res.json({ success: true, hospitalId: hospital.id, inventory: sanitized });
+  } catch (err) {
+    console.error('[HOSPITALS API] Update blood inventory error:', err.message);
+    return res.status(500).json({ error: 'Failed to save blood inventory' });
+  }
+});
+
 /**
  * @route DELETE /api/hospitals/:id
  * @desc Delete a hospital and its associated users (Admin only)

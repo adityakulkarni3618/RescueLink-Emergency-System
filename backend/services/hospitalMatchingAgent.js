@@ -49,13 +49,29 @@ async function rankHospitals(pickupLat, pickupLng, options = {}) {
     const needs = Array.isArray(options.criticalNeeds) ? options.criticalNeeds.map(n => String(n).toUpperCase()) : [];
     const needsIcu = needs.includes('ICU');
     const needsVent = needs.includes('VENTILATOR');
-    const hasRequiredCap = (!needsIcu || icuBeds > 0) && (!needsVent || ventilators > 0);
+    const needsBlood = needs.includes('BLOOD');
+    const bloodGroup = options.bloodGroup ? String(options.bloodGroup).trim().toUpperCase() : '';
+
+    let bloodInventory = {};
+    try {
+      bloodInventory = typeof h.blood_inventory === 'string'
+        ? JSON.parse(h.blood_inventory || '{}')
+        : (h.blood_inventory && typeof h.blood_inventory === 'object' ? h.blood_inventory : {});
+    } catch { bloodInventory = {}; }
+
+    const matchingBloodUnits = bloodGroup && Number.isFinite(Number(bloodInventory[bloodGroup]))
+      ? Number(bloodInventory[bloodGroup])
+      : 0;
+    const emergencyONegUnits = Number.isFinite(Number(bloodInventory['O-'])) ? Number(bloodInventory['O-']) : 0;
+    const hasBloodStock = !needsBlood || (bloodGroup ? (matchingBloodUnits > 0 || emergencyONegUnits > 0) : Object.values(bloodInventory).some(v => Number(v) > 0));
+
+    const hasRequiredCap = (!needsIcu || icuBeds > 0) && (!needsVent || ventilators > 0) && hasBloodStock;
     let departments = [];
     try {
       departments = typeof h.departments === 'string' ? JSON.parse(h.departments || '[]') : (Array.isArray(h.departments) ? h.departments : []);
     } catch { departments = []; }
 
-    const capBonus = hasRequiredCap ? 25 : -40;
+    const capBonus = (hasRequiredCap ? 25 : -40) + (matchingBloodUnits > 0 ? 15 : 0);
     const readinessScore = Math.max(0, Math.round(100 - (distanceKm * 4) + (icuBeds * 3) + (ventilators * 5) + capBonus));
 
     return {
@@ -68,6 +84,8 @@ async function rankHospitals(pickupLat, pickupLng, options = {}) {
       ventilators,
       totalBeds,
       hasRequiredCap,
+      bloodInventory,
+      matchingBloodUnits,
       departments,
       traumaTier: h.trauma_tier || 'Level-1',
       contactNumber: h.contact_number || ''
@@ -76,7 +94,7 @@ async function rankHospitals(pickupLat, pickupLng, options = {}) {
 
   // Prioritize capable facilities when critical needs are specified, keeping shortest distance/ETA first
   return ranked.sort((a, b) => {
-    if (options.criticalNeeds?.length && a.hasRequiredCap !== b.hasRequiredCap) {
+    if ((options.criticalNeeds?.length || options.bloodGroup) && a.hasRequiredCap !== b.hasRequiredCap) {
       return a.hasRequiredCap ? -1 : 1;
     }
     return (a.distanceKm - b.distanceKm) || (a.etaSeconds - b.etaSeconds) || (b.icuBeds - a.icuBeds);
@@ -120,6 +138,8 @@ function serializeHospitalRecommendation(r) {
     ventilators: r.ventilators,
     totalBeds: r.totalBeds,
     hasRequiredCap: r.hasRequiredCap !== false,
+    bloodInventory: r.bloodInventory || {},
+    matchingBloodUnits: r.matchingBloodUnits || 0,
     departments: r.departments || [],
     traumaTier: r.traumaTier || r.hospital?.trauma_tier || 'Level-1',
     contactNumber: r.contactNumber || r.hospital?.contact_number || ''
