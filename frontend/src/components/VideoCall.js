@@ -7,12 +7,26 @@ import { API_BASE_URL } from '../config/api';
  * Clinical Telemedicine Component: Daily.co SDK with Native WebRTC P2P Audio/Video
  * and inline Jitsi Meet fallback so 2-way calling works reliably for registered & guest SOS missions.
  */
-const ICE_CONFIG = {
-  iceServers: [
+function buildIceConfig() {
+  const defaults = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' }
-  ]
-};
+  ];
+  try {
+    const raw = process.env.REACT_APP_ICE_SERVERS;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return { iceServers: [...parsed, ...defaults] };
+      }
+    }
+  } catch {
+    // Fallback to STUN defaults if env JSON is malformed
+  }
+  return { iceServers: defaults };
+}
+
+const ICE_CONFIG = buildIceConfig();
 
 const VideoCall = ({ socket, role, missionId: reqId }) => {
 
