@@ -596,7 +596,9 @@ app.get('/api/fhir/:reqId', authenticateToken, (req, res) => {
   if (!authorized && role === 'patient') {
     authorized = Boolean(
       (activeReq.patientId && String(activeReq.patientId) === String(req.user.id)) ||
-      (activeReq.userId && String(activeReq.userId) === String(req.user.id))
+      (activeReq.userId && String(activeReq.userId) === String(req.user.id)) ||
+      (activeReq.userSocketId && String(activeReq.userSocketId) === String(req.user.id)) ||
+      (activeReq.fieldReport?.patientId && String(activeReq.fieldReport.patientId) === String(req.user.id))
     );
   } else if (!authorized && ['doctor', 'hospital_admin', 'hospital'].includes(role)) {
     const callerHosp = req.user.hospital_id || (role === 'hospital' ? req.user.id : null);
