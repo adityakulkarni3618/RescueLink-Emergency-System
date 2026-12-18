@@ -88,3 +88,8 @@ If the server remains unresponsive after 5 minutes:
 - When `SENTRY_DSN` is unset/empty, Sentry initialization is skipped cleanly (no outbound telemetry).
 - When `SENTRY_DSN` is set, unhandled Express route errors, `uncaughtException`, and `unhandledRejection` events are captured with request/source metadata.
 - Optional overrides: `SENTRY_ENVIRONMENT` (defaults to `APP_MODE`) and `SENTRY_TRACES_SAMPLE_RATE` (defaults to `0.1`).
+
+### Cloud Hosting Keep-Alive & Production Env Checklist
+- **Render Keep-Alive**: Free-tier instances sleep after 15 minutes of inactivity. [`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) pings `GET /health` every 10 minutes on schedule; for sub-5-minute SLA guarantees in a live pilot, pair with an external monitor (e.g., UptimeRobot) on `https://rescuelink-emergency-system-4d85.onrender.com/health` or upgrade the Render instance plan.
+- **Strict Pilot Mode**: Flip `APP_MODE=pilot` in Render env vars before clinical trials so unconfigured external gateways return `503 UNAVAILABLE` cleanly rather than simulated fallbacks.
+- **Cellular WebRTC NAT Traversal**: Set `REACT_APP_ICE_SERVERS` in Vercel to a JSON array of STUN + authenticated TURN servers so 4G/5G carrier NATs connect reliably during en-route video consults.

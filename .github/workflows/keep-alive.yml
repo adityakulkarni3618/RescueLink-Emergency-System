@@ -1,0 +1,17 @@
+name: Render Backend Keep-Alive
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-render-health:
+    name: Ping RescueLink Backend /health
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake or verify Render backend health
+        run: |
+          curl --fail --silent --show-error --max-time 60 --retry 2 --retry-delay 5 \
+            "https://rescuelink-emergency-system-4d85.onrender.com/health"
+          echo ""
