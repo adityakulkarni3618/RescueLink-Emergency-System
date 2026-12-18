@@ -62,8 +62,15 @@ router.post('/batch', verifyToken(['paramedic', 'doctor', 'hospital_admin']), va
 
   try {
     const whereClause = { id: incidentId };
-    if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role)) {
+    if (['doctor', 'hospital_admin'].includes(req.user.role)) {
+      if (!req.user.hospital_id) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
       whereClause.hospital_id = req.user.hospital_id;
+    } else if (req.user.role === 'paramedic') {
+      if (!req.user.hospital_id) {
+        whereClause.ambulance_id = req.user.id;
+      } else {
+        whereClause.hospital_id = req.user.hospital_id;
+      }
     }
     const incident = await Incident.findOne({ where: whereClause });
     if (!incident) {

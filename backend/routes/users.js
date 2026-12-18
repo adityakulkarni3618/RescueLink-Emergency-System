@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { User, AuditLog, Patient, Consent } = require('../utils/db');
 const { verifyToken } = require('../middleware/auth');
+const { canAccessPatient } = require('../utils/rbac');
 
 /**
  * @route GET /api/users/me/incidents
@@ -397,6 +398,9 @@ router.post('/consent/revoke', verifyToken(), async (req, res) => {
     const patient = await Patient.findByPk(patientId);
     if (!patient) {
       return res.status(404).json({ error: 'Patient profile not found' });
+    }
+    if (!canAccessPatient(req.user, patient)) {
+      return res.status(403).json({ error: 'Access denied: Cannot revoke consent for another tenant patient' });
     }
 
     patient.consent_obtained = false;
