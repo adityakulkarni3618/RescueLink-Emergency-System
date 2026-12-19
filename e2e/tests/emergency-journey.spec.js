@@ -107,7 +107,7 @@ test.describe('RescueLink E2E Emergency Journey (SQLite)', () => {
         await ackBtn.click();
       }
 
-      await ambPage.getByText('PATIENT VITALS').click();
+      await ambPage.getByText('PATIENT VITALS', { exact: true }).click();
 
       const onboardBtn = ambPage.getByRole('button', { name: /PATIENT ONBOARD & MONITOR/i });
       await expect(onboardBtn).toBeVisible({ timeout: 15000 });

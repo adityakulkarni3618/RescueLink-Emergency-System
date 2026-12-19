@@ -8,7 +8,9 @@ This checklist documents the security, environment, database, and operational cr
 
 | System Component | Readiness Status | Empirical Verification Evidence | Required Action Before Live Launch |
 | :--- | :--- | :--- | :--- |
-| **Core Emergency Workflow** | `READY` | 19/19 Jest test suites passed (83/83 tests passing cleanly; see `REAL_WORLD_VALIDATION_REPORT.md`) | Deploy to production Node.js cluster |
+| **Core Emergency Workflow** | `READY` | 32/32 Jest test suites passed (155/155 tests passing cleanly; Playwright E2E SQLite passing) | Deploy to production Node.js cluster |
+| **Multi-Tenant RBAC & IDOR Isolation** | `READY` | Cross-tenant Patient/FHIR/Consent/Blood/Bed guards verified (`tenantIdorAudit.test.js`, `rbacBloodChaos.test.js`) | None |
+| **Cloud Keep-Alive & Cold-Start** | `READY` | Immediate `/health` bind + `.github/workflows/keep-alive.yml` 10-min schedule | Flip `APP_MODE=pilot` + configure `SENTRY_DSN` & `REACT_APP_ICE_SERVERS` |
 | **Database Transactions & Locking** | `READY` | Row-locking concurrent bed reservation verified (`concurrencyBedReservation.test.js`) | Configure production PostgreSQL cluster |
 | **Ambulance State Machine** | `READY` | Strict server-side transition validator (`ambulanceStateMachine.test.js`) | None |
 | **Clinical SBAR Handover** | `READY` | Append-only immutability verified (`handoverImmutability.test.js`) | None |

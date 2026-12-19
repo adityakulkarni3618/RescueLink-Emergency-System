@@ -543,11 +543,14 @@ app.get('/api/patient/lookup/:nationalId', authenticateToken, async (req, res) =
   let foundPatient = null;
   try {
     const whereClause = {};
-    if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role)) {
-      if (!req.user.hospital_id) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
-      whereClause.hospital_id = req.user.hospital_id;
+    if (['doctor', 'hospital_admin', 'paramedic', 'hospital'].includes(req.user.role)) {
+      const hospScope = req.user.hospital_id || (req.user.role === 'hospital' ? req.user.id : null);
+      if (!hospScope) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
+      whereClause.hospital_id = hospScope;
     } else if (req.user.role === 'patient') {
       whereClause.id = req.user.id;
+    } else if (req.user.role !== 'city_admin') {
+      return res.status(403).json({ error: 'Forbidden: Insufficient permissions' });
     }
     const allDbPatients = await PatientModel.findAll({ where: whereClause });
     for (const p of allDbPatients) {
@@ -588,8 +591,28 @@ app.get('/api/fhir/:reqId', authenticateToken, (req, res) => {
   const activeReq = activeRequests[req.params.reqId];
   if (!activeReq) return res.status(404).json({ error: "Mission not found" });
 
-  if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role) && activeReq.hospitalId !== req.user.hospital_id) {
-    return res.status(403).json({ error: "Access denied: Mission belongs to a different hospital" });
+  const role = req.user.role;
+  let authorized = role === 'city_admin';
+  if (!authorized && role === 'patient') {
+    authorized = Boolean(
+      (activeReq.patientId && String(activeReq.patientId) === String(req.user.id)) ||
+      (activeReq.userId && String(activeReq.userId) === String(req.user.id)) ||
+      (activeReq.userSocketId && String(activeReq.userSocketId) === String(req.user.id)) ||
+      (activeReq.fieldReport?.patientId && String(activeReq.fieldReport.patientId) === String(req.user.id))
+    );
+  } else if (!authorized && ['doctor', 'hospital_admin', 'hospital'].includes(role)) {
+    const callerHosp = req.user.hospital_id || (role === 'hospital' ? req.user.id : null);
+    authorized = Boolean(activeReq.hospitalId && callerHosp && String(activeReq.hospitalId) === String(callerHosp));
+  } else if (!authorized && ['paramedic', 'ambulance'].includes(role)) {
+    const callerUnit = req.user.unitId || req.user.vehicleNo;
+    authorized = Boolean(
+      (activeReq.unitId && callerUnit && String(activeReq.unitId) === String(callerUnit)) ||
+      (activeReq.hospitalId && req.user.hospital_id && String(activeReq.hospitalId) === String(req.user.hospital_id))
+    );
+  }
+
+  if (!authorized) {
+    return res.status(403).json({ error: "Access denied: Mission belongs to a different tenant" });
   }
 
   const fhirData = generateFHIRBundle(
@@ -1329,11 +1352,14 @@ app.post('/api/hospital/capacity', authenticateToken, async (req, res) => {
 app.get('/api/patients', authenticateToken, async (req, res) => {
   try {
     const whereClause = {};
-    if (['doctor', 'hospital_admin', 'paramedic'].includes(req.user.role)) {
-      if (!req.user.hospital_id) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
-      whereClause.hospital_id = req.user.hospital_id;
+    if (['doctor', 'hospital_admin', 'paramedic', 'hospital'].includes(req.user.role)) {
+      const hospScope = req.user.hospital_id || (req.user.role === 'hospital' ? req.user.id : null);
+      if (!hospScope) return res.status(403).json({ error: 'Access denied: No hospital scope associated' });
+      whereClause.hospital_id = hospScope;
     } else if (req.user.role === 'patient') {
       whereClause.id = req.user.id;
+    } else if (req.user.role !== 'city_admin') {
+      return res.status(403).json({ error: 'Forbidden: Insufficient permissions' });
     } else if (req.user.role !== 'city_admin') {
       return res.status(403).json({ error: 'Forbidden: Insufficient permissions' });
     }
