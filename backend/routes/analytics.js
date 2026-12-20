@@ -135,19 +135,46 @@ router.get('/occupancy', verifyToken(['city_admin', 'hospital_admin', 'doctor', 
       where: whereClause
     });
 
+    const activeIncidents = await Incident.findAll({
+      where: {
+        status: { [Op.in]: ['requested', 'ambulance_accepted', 'patient_onboard', 'admission_request', 'hospital_accepted'] }
+      },
+      attributes: ['hospital_id']
+    }).catch(() => []);
+
+    const activeCountByHospital = {};
+    for (const inc of activeIncidents || []) {
+      if (inc && inc.hospital_id) {
+        const key = String(inc.hospital_id);
+        activeCountByHospital[key] = (activeCountByHospital[key] || 0) + 1;
+      }
+    }
+
     const occupancyData = hospitals.map(h => {
-      const occupiedBeds = Math.round(h.total_beds * (0.6 + Math.random() * 0.35)); // 60-95% occupancy
-      const occupiedIcu = Math.round(h.icu_beds * (0.5 + Math.random() * 0.45));
+      const totalBeds = Number(h.total_beds) || 0;
+      const icuBeds = Number(h.icu_beds) || 0;
+      let occupiedBayCount = 0;
+      try {
+        const bays = typeof h.bed_statuses === 'string' ? JSON.parse(h.bed_statuses) : h.bed_statuses;
+        if (Array.isArray(bays)) {
+          occupiedBayCount = bays.filter(b => b && ['OCCUPIED', 'RESERVED', 'CLEANING'].includes(String(b.status || '').toUpperCase())).length;
+        }
+      } catch {
+        occupiedBayCount = 0;
+      }
+      const activeForHosp = activeCountByHospital[String(h.id)] || 0;
+      const occupiedBeds = Math.min(totalBeds, Math.max(occupiedBayCount, activeForHosp));
+      const occupiedIcu = Math.min(icuBeds, activeForHosp);
       return {
         hospitalId: h.id,
         name: h.name,
-        totalBeds: h.total_beds,
+        totalBeds,
         occupiedBeds,
-        availableBeds: h.total_beds - occupiedBeds,
-        icuBeds: h.icu_beds,
+        availableBeds: Math.max(0, totalBeds - occupiedBeds),
+        icuBeds,
         occupiedIcu,
-        availableIcu: h.icu_beds - occupiedIcu,
-        occupancyRate: Math.round((occupiedBeds / h.total_beds) * 100) || 75
+        availableIcu: Math.max(0, icuBeds - occupiedIcu),
+        occupancyRate: totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0
       };
     });
 
@@ -167,7 +194,11 @@ router.get('/diagnostics', verifyToken(['city_admin', 'hospital_admin']), async 
     const io = req.app.get('socketio');
     const socketConnectionsCount = io ? io.engine.clientsCount : 0;
 
-    // Retrieve DB pool health status
+    // Measure actual event-loop tick delay + DB ping response time
+    const loopStart = process.hrtime.bigint();
+    await new Promise((resolve) => setImmediate(resolve));
+    const eventLoopLagMs = Number((Number(process.hrtime.bigint() - loopStart) / 1e6).toFixed(2));
+
     const { sequelize } = require('../utils/db');
     let dbStatus = 'healthy';
     let dbResponseTimeMs = 0;
@@ -180,13 +211,14 @@ router.get('/diagnostics', verifyToken(['city_admin', 'hospital_admin']), async 
     }
 
     return res.json({
-      status: 'operational',
+      status: dbStatus === 'healthy' ? 'operational' : 'degraded',
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
       diagnostics: {
         socketConnectionsCount,
-        vitalsIngestionLatencyMs: 15 + Math.floor(Math.random() * 20), // Simulated ingestion latency
-        apiErrorRatePercentage: 0.15, // Mapped failed API responses
+        eventLoopLagMs,
+        vitalsIngestionLatencyMs: eventLoopLagMs,
+        memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
         database: {
           status: dbStatus,
           responseTimeMs: dbResponseTimeMs

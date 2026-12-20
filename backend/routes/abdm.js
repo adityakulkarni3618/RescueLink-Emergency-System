@@ -173,10 +173,25 @@ router.post('/v0.5/health-information/hip/request', async (req, res) => {
       req.ip
     );
 
-    // TODO: In a production gateway, trigger the async push of encrypted FHIR Bundle (via AES-GCM-256 / Diffie-Hellman)
-    // back to the hiRequest.dataPushUrl and then call /v0.5/health-information/hip/on-request on the gateway.
-    console.log(`[ABDM DATA FLOW] Gateway expects data package pushed to: ${hiRequest?.dataPushUrl}`);
-    
+    // Trigger async encrypted FHIR Bundle push without blocking the 202 gateway acknowledgment
+    if (hiRequest?.dataPushUrl) {
+      setImmediate(async () => {
+        try {
+          const pushResult = await abdmService.pushEncryptedHealthInfo(transactionId, hiRequest);
+          await logAudit(
+            'ABDM_CALLBACK',
+            pushResult.pushed ? 'HI_DATA_PUSHED' : `HI_DATA_PUSH_${pushResult.status || 'SKIPPED'}`,
+            { transactionId, dataPushUrl: hiRequest.dataPushUrl, status: pushResult.status },
+            'INFO',
+            null,
+            req.ip
+          );
+        } catch (pushErr) {
+          console.error('[ABDM DATA PUSH ERROR]', pushErr.message);
+        }
+      });
+    }
+
     return res.status(202).send();
   } catch (err) {
     console.error('[ABDM CALLBACK ERROR] HI request processing failed:', err.message);

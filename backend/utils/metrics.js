@@ -81,6 +81,14 @@ function getProviderStatusSnapshot() {
     dailyProvider: {
       type: 'Daily.co WebRTC',
       status: (dailyKey && !['mock-daily-key-108', 'mock_daily_api_key', 'your_daily_co_key'].includes(dailyKey)) ? 'LIVE' : (strictMode ? 'UNAVAILABLE' : 'SIMULATED')
+    },
+    emailProvider: {
+      type: 'Nodemailer SMTP',
+      status: require('./mailer').isLiveConfigured() ? 'LIVE' : (strictMode ? 'UNAVAILABLE' : 'SIMULATED')
+    },
+    eraktKoshProvider: {
+      type: 'eRaktKosh Blood API',
+      status: (process.env.ERAKTKOSH_API_KEY && process.env.ERAKTKOSH_API_KEY !== 'MOCK_ERAKTKOSH_KEY') ? 'LIVE' : (strictMode ? 'UNAVAILABLE' : 'SIMULATED')
     }
   };
 }

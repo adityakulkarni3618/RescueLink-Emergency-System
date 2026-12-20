@@ -1555,12 +1555,27 @@ router.post('/request-otp', async (req, res) => {
 
     console.log(`[OTP] Generated 6-digit recovery OTP for ${storeKey}`);
 
+    let smsDeliveryStatus = null;
     if ((method === 'mobile' || (!rawContact.includes('@') && deliveryMobile)) && deliveryMobile) {
       try {
         const whatsappService = require('../utils/whatsapp');
-        await whatsappService.sendSMS(deliveryMobile, `🚨 RescueLink Recovery: Your verification code is ${otp}. Valid for 10 minutes.`);
+        const smsRes = await whatsappService.sendSMS(deliveryMobile, `🚨 RescueLink Recovery: Your verification code is ${otp}. Valid for 10 minutes.`);
+        smsDeliveryStatus = (smsRes && smsRes.status) || 'SENT';
       } catch (smsErr) {
+        smsDeliveryStatus = 'ERROR';
         console.error('[SMS SEND ERROR] Failed to send recovery SMS:', smsErr.message);
+      }
+    }
+
+    let emailDeliveryStatus = null;
+    if ((method === 'email' || rawContact.includes('@') || !deliveryMobile) && deliveryEmail) {
+      try {
+        const mailer = require('../utils/mailer');
+        const mailRes = await mailer.sendRecoveryOtpEmail(deliveryEmail, otp);
+        emailDeliveryStatus = mailRes.status || 'SIMULATED';
+      } catch (mailErr) {
+        emailDeliveryStatus = 'ERROR';
+        console.error('[EMAIL SEND ERROR] Failed to send recovery email:', mailErr.message);
       }
     }
 
@@ -1569,11 +1584,13 @@ router.post('/request-otp', async (req, res) => {
       action: 'PASSWORD_RESET_OTP_REQUESTED',
       resource: matchedHospital ? 'Hospital' : matchedAmbulance ? 'Ambulance' : 'User',
       resource_id: matchedHospital?.id || matchedAmbulance?.id || matchedUser?.id || null,
-      details: { contact: rawContact, method: method || 'auto' }
+      details: { contact: rawContact, method: method || 'auto', emailDeliveryStatus, smsDeliveryStatus }
     }).catch(() => {});
 
     const responsePayload = {
       success: true,
+      emailDeliveryStatus,
+      smsDeliveryStatus,
       message: `Verification code sent to registered ${method === 'mobile' || (!rawContact.includes('@') && deliveryMobile) ? 'mobile number' : 'email'}.`
     };
     if (process.env.NODE_ENV !== 'production') {

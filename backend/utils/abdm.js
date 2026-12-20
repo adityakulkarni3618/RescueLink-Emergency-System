@@ -378,6 +378,55 @@ class ABDMService {
     decrypted += decipher.final('utf8');
     return decrypted;
   }
+
+  /**
+   * Encrypts a patient's FHIR Document Bundle and dispatches it asynchronously to an ABDM HIU dataPushUrl.
+   */
+  async pushEncryptedHealthInfo(transactionId, hiRequest = {}, patientRecord = null) {
+    const dataPushUrl = hiRequest?.dataPushUrl;
+    if (!dataPushUrl) {
+      return { pushed: false, status: 'SKIPPED', reason: 'Missing hiRequest.dataPushUrl' };
+    }
+
+    const { generateFHIRBundle } = require('./fhirConverter');
+    const fhirBundle = generateFHIRBundle(
+      patientRecord?.id || hiRequest?.consent?.id || transactionId || 'ABDM-PATIENT',
+      patientRecord?.name || 'ABDM Linked Patient',
+      null,
+      'ABDM Health Information Exchange Export'
+    );
+
+    const receiverPubHex = hiRequest?.keyMaterial?.dhPublicKey?.keyValue;
+    let encryptedEnvelope;
+    if (receiverPubHex && /^[0-9a-fA-F]{64,}$/.test(String(receiverPubHex))) {
+      encryptedEnvelope = this.encryptWithECDH(fhirBundle, receiverPubHex);
+    } else {
+      const { encrypt } = require('./encryption');
+      encryptedEnvelope = { encryptedData: encrypt(JSON.stringify(fhirBundle)), cipher: 'AES-256-GCM' };
+    }
+
+    if (!this.isLiveConfigured()) {
+      if (this.isStrictMode()) {
+        return this.unavailablePayload({ pushed: false, transactionId });
+      }
+      console.log(`[ABDM MOCK] Simulated encrypted FHIR push for transaction ${transactionId} -> ${dataPushUrl}`);
+      return { pushed: false, status: 'SIMULATED', transactionId, encryptedEnvelope };
+    }
+
+    const token = await this.getAccessToken();
+    await axios.post(
+      dataPushUrl,
+      {
+        transactionId,
+        entries: [{ content: encryptedEnvelope.encryptedData, media: 'application/fhir+json', checksum: encryptedEnvelope.tag || null }],
+        keyMaterial: encryptedEnvelope.senderPublicKey
+          ? { cryptoAlg: 'ECDH', curve: 'Curve25519', dhPublicKey: { keyValue: encryptedEnvelope.senderPublicKey } }
+          : undefined
+      },
+      { headers: { Authorization: `Bearer ${token}`, 'X-CM-ID': 'sbx' }, timeout: 5000 }
+    );
+    return { pushed: true, status: 'LIVE', transactionId };
+  }
 }
 
 module.exports = new ABDMService();

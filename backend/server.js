@@ -792,12 +792,7 @@ app.post('/api/ocr/parse-report', (req, res) => {
   });
 });
 
-app.get('/api/status', (req, res) => {
-  res.json({
-    activeMissionsCount: Object.keys(activeRequests).length,
-    connectedRoles
-  });
-});
+// Duplicate unauthenticated /api/status route removed; handled by auth-scoped /api/status below
 
 app.get('/metrics', metricsAuthMiddleware, async (req, res) => {
   try {
@@ -1434,12 +1429,48 @@ app.get('/api/patients/:id', authenticateToken, async (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
-  res.json({
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  let caller = null;
+  if (bearer) {
+    try {
+      const config = require('./utils/config');
+      caller = jwt.verify(bearer, config.JWT_SECRET);
+    } catch {
+      caller = null;
+    }
+  }
+
+  const basePayload = {
     activeMissionsCount: Object.keys(activeRequests).length,
-    activeRequests: Object.values(activeRequests).map(r => ({ id: r.id, status: r.status })),
-    connectedRoles,
-    hospitals: Object.values(hospitals).map(h => ({ id: h.id, name: h.name, socketId: h.socketId, lat: h.lat, lng: h.lng })),
-    ambulances: Object.values(ambulances).map(a => ({ unitId: a.unitId, socketId: a.socketId, available: a.available }))
+    connectedRoles
+  };
+
+  if (!caller || !['city_admin', 'hospital_admin', 'hospital', 'doctor', 'paramedic'].includes(caller.role)) {
+    return res.json(basePayload);
+  }
+
+  if (caller.role === 'city_admin') {
+    return res.json({
+      ...basePayload,
+      activeRequests: Object.values(activeRequests).map(r => ({ id: r.id, status: r.status })),
+      hospitals: Object.values(hospitals).map(h => ({ id: h.id, name: h.name, socketId: h.socketId, lat: h.lat, lng: h.lng })),
+      ambulances: Object.values(ambulances).map(a => ({ unitId: a.unitId, socketId: a.socketId, available: a.available }))
+    });
+  }
+
+  const callerHosp = caller.hospital_id || (caller.role === 'hospital' ? caller.id : null);
+  return res.json({
+    ...basePayload,
+    activeRequests: Object.values(activeRequests)
+      .filter(r => callerHosp && String(r.hospitalId) === String(callerHosp))
+      .map(r => ({ id: r.id, status: r.status })),
+    hospitals: Object.values(hospitals)
+      .filter(h => callerHosp && String(h.id) === String(callerHosp))
+      .map(h => ({ id: h.id, name: h.name, socketId: h.socketId, lat: h.lat, lng: h.lng })),
+    ambulances: Object.values(ambulances)
+      .filter(a => callerHosp && String(a.hospital_id || a.hospitalId) === String(callerHosp))
+      .map(a => ({ unitId: a.unitId, socketId: a.socketId, available: a.available }))
   });
 });
 
@@ -4238,47 +4269,7 @@ Respond with: {"detectedCondition": "string", "severity": "CRITICAL|HIGH|MEDIUM|
 
 
 // ─── BLOOD EMERGENCY NETWORK ────────────────────────────────────────────────────────
-const activeBloodRequests = {};
-
-app.post('/api/blood/request', async (req, res) => {
-  const { bloodType, location, patientName, reqId, urgency } = req.body;
-  const id = `BLD-${Date.now()}`;
-  const request = { id, bloodType, location, patientName, reqId, urgency: urgency || 'HIGH', timestamp: new Date().toISOString(), status: 'active' };
-  activeBloodRequests[id] = request;
-  io.to('blood-network-subscribers').emit('blood-emergency-broadcast', request);
-  setTimeout(() => { if (activeBloodRequests[id]) { activeBloodRequests[id].status = 'expired'; } }, 30 * 60 * 1000);
-  logAudit('BLOOD_REQUEST', `Blood type ${bloodType} requested for ${patientName}`, { bloodType, location });
-  res.json({ success: true, id, message: `Blood emergency broadcast sent for ${bloodType}` });
-});
-
-app.get('/api/blood/banks', (req, res) => {
-  const { lat, lng } = req.query;
-  const baseLat = parseFloat(lat) || 12.9716;
-  const baseLng = parseFloat(lng) || 77.5946;
-  const bloodBanks = [
-    { id: 'BB-001', name: 'City Blood Bank & Research Centre', lat: baseLat + 0.02, lng: baseLng + 0.015, phone: '+91-80-22222222', inventory: { 'A+': 12, 'A-': 2, 'B+': 8, 'B-': 1, 'O+': 15, 'O-': 3, 'AB+': 5, 'AB-': 1 }, emergency24x7: true },
-    { id: 'BB-002', name: 'Red Cross Blood Bank', lat: baseLat - 0.018, lng: baseLng + 0.022, phone: '+91-80-33333333', inventory: { 'A+': 6, 'A-': 0, 'B+': 14, 'B-': 3, 'O+': 9, 'O-': 0, 'AB+': 7, 'AB-': 2 }, emergency24x7: true },
-    { id: 'BB-003', name: 'Government District Blood Bank', lat: baseLat + 0.035, lng: baseLng - 0.01, phone: '+91-80-44444444', inventory: { 'A+': 20, 'A-': 4, 'B+': 11, 'B-': 2, 'O+': 25, 'O-': 6, 'AB+': 3, 'AB-': 0 }, emergency24x7: false },
-    { id: 'BB-004', name: 'Lions Club Blood Bank', lat: baseLat - 0.025, lng: baseLng - 0.03, phone: '+91-80-55555555', inventory: { 'A+': 8, 'A-': 1, 'B+': 5, 'B-': 0, 'O+': 12, 'O-': 2, 'AB+': 4, 'AB-': 1 }, emergency24x7: true },
-    { id: 'BB-005', name: 'Apollo Hospital Blood Bank', lat: baseLat + 0.01, lng: baseLng + 0.04, phone: '+91-80-66666666', inventory: { 'A+': 10, 'A-': 3, 'B+': 7, 'B-': 2, 'O+': 18, 'O-': 4, 'AB+': 6, 'AB-': 2 }, emergency24x7: true },
-  ];
-  res.json(bloodBanks);
-});
-
-app.get('/api/blood/requests', (req, res) => {
-  const active = Object.values(activeBloodRequests).filter(r => r.status === 'active');
-  res.json(active);
-});
-
-app.post('/api/blood/fulfill', async (req, res) => {
-  const { requestId, hospitalId, units } = req.body;
-  if (activeBloodRequests[requestId]) {
-    activeBloodRequests[requestId].status = 'fulfilled';
-    activeBloodRequests[requestId].fulfilledBy = hospitalId;
-    io.to('blood-network-subscribers').emit('blood-request-fulfilled', { requestId, hospitalId, units });
-  }
-  res.json({ success: true });
-});
+// Duplicate inline /api/blood/* handlers moved cleanly into backend/routes/blood.js (DB-backed)
 
 // ─── INSURANCE PRE-APPROVAL ENGINE ──────────────────────────────────────────────
 app.post('/api/insurance/pre-approve', authenticateToken, async (req, res) => {
