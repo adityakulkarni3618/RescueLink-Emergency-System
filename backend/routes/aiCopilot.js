@@ -1,8 +1,13 @@
 const express = require('express');
 const router = express.Router();
-const { verifyToken } = require('../middleware/auth');
+const { verifyToken, optionalVerifyToken } = require('../middleware/auth');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { logAudit } = require('../utils/auditLogger');
+const {
+  assessEmergency,
+  recommendHospitalsForPatient,
+  runEmergencyAssistant
+} = require('../services/aiCoordinator');
 
 // Initialize Gemini API if key is present
 const geminiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_KEY;
@@ -117,72 +122,104 @@ function getRuleBasedTriage(symptoms) {
 
 /**
  * @route POST /api/ai/copilot
- * @desc Get real-time symptom analysis and triage recommendations
+ * @desc Get real-time symptom analysis, urgency assessment, and next-step recommendations
  */
-router.post('/copilot', verifyToken(), async (req, res) => {
-  const { symptoms } = req.body;
-  if (!symptoms || !symptoms.trim()) {
+router.post('/copilot', optionalVerifyToken(), async (req, res) => {
+  const { symptoms, vitals, age, bloodGroup, history, lat, lng } = req.body;
+  if (!symptoms || !String(symptoms).trim()) {
     return res.status(400).json({ error: 'Symptoms description is required' });
   }
 
   try {
-    let triageResponse;
+    const triageResponse = await assessEmergency({
+      symptoms: String(symptoms).trim(),
+      vitals: vitals || {},
+      age,
+      bloodGroup,
+      history,
+      geminiModel: aiModel
+    });
 
-    if (aiModel) {
-      const prompt = `You are a clinical triage AI assistant for RescueLink Emergency Services.
-Analyze the following user-reported emergency description:
-"${symptoms}"
-
-Based on the clinical indications, determine:
-1. Severity level: "CRITICAL" (immediate threat), "HIGH" (severe/unstable), "MEDIUM" (stable but urgent), or "LOW" (non-urgent).
-2. Triage Color code: "RED" (Immediate/Resuscitation), "YELLOW" (Urgent/Delayed), or "GREEN" (Non-urgent).
-3. Likely detected condition (short clinical summary).
-4. Urgent message / warning.
-5. Suggested ambulance type: "ALS" (Advanced Life Support - ventilators, medications needed) or "BLS" (Basic Life Support - minor trauma, fractures, stable patients).
-6. Suggested hospital type: e.g. "Cardiac Center", "Trauma Center", "Stroke Center", "Burns Center", "General Hospital", "Pediatric Center".
-7. Estimated time window before significant deterioration if untreated (e.g. "5 - 10 minutes", "1 - 2 hours", "N/A").
-8. Immediate actions (list of 3-5 immediate steps the bystander or paramedic should perform).
-
-Provide the output in STRIXT JSON format. Do not write any markdown blocks, explanations, or code fences around the JSON. The response must be a single parseable JSON object matching this structure exactly:
-{
-  "severity": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW",
-  "triageColor": "RED" | "YELLOW" | "GREEN",
-  "detectedCondition": "short description",
-  "urgentMessage": "short message",
-  "suggestedAmbulanceType": "ALS" | "BLS",
-  "suggestedHospitalType": "type of facility",
-  "estimatedTimeToDeterioration": "estimated time",
-  "immediateActions": ["step 1", "step 2", "step 3"]
-}`;
-
+    if (Number.isFinite(parseFloat(lat)) && Number.isFinite(parseFloat(lng))) {
       try {
-        const result = await aiModel.generateContent(prompt);
-        const textResponse = result.response.text().trim();
-        // Remove code fences if LLM ignored instructions
-        const cleaned = textResponse.replace(/^```json/, '').replace(/```$/, '').trim();
-        triageResponse = JSON.parse(cleaned);
-      } catch (geminiErr) {
-        console.warn('[AI COPILOT] Gemini call failed, resorting to rule-based fallback:', geminiErr.message);
-        triageResponse = getRuleBasedTriage(symptoms);
+        const matched = await recommendHospitalsForPatient({
+          lat: parseFloat(lat),
+          lng: parseFloat(lng),
+          symptoms: String(symptoms).trim(),
+          news2: triageResponse.news2Estimated || 0,
+          vitals: vitals || {},
+          criticalNeeds: triageResponse.criticalNeeds || [],
+          bloodGroup: bloodGroup || '',
+          limit: 4
+        });
+        triageResponse.recommendedHospitals = matched.recommendations;
+        triageResponse.hospitalDataSource = matched.dataSource;
+      } catch (hospErr) {
+        console.warn('[AI COPILOT] Hospital matching skipped:', hospErr.message);
       }
-    } else {
-      triageResponse = getRuleBasedTriage(symptoms);
     }
 
-    // Write to AuditLog
+    // Write to AuditLog cleanly (supports both authenticated and guest SOS assessments)
     await logAudit(
       'CLINICAL_AI',
       'AI_TRIAGE',
-      { symptoms: symptoms.slice(0, 100), severity: triageResponse.severity, resource: 'AIModel', resourceId: 'gemini-1.5-flash' },
+      {
+        symptoms: String(symptoms).slice(0, 100),
+        severity: triageResponse.severity,
+        urgencyScore: triageResponse.urgencyScore,
+        engineSource: triageResponse.engineSource,
+        resource: 'AIModel',
+        resourceId: triageResponse.engineSource === 'GEMINI_AI' ? 'gemini-1.5-flash' : 'clinical-rule-engine'
+      },
       'INFO',
-      req.user.id,
-      req.ip || req.connection.remoteAddress
+      req.user?.id || null,
+      req.ip || req.connection?.remoteAddress
     );
 
     return res.json(triageResponse);
   } catch (err) {
     console.error('[AI COPILOT ROUTE] Error in triage copilot:', err.message);
     return res.status(500).json({ error: 'AI Triage processing failed' });
+  }
+});
+
+/**
+ * @route POST /api/ai/assistant
+ * @desc Multi-turn natural-language Emergency Assistant providing triage, hospital comparisons, and coordination actions
+ */
+router.post('/assistant', optionalVerifyToken(), async (req, res) => {
+  const { message, conversationHistory, location, patientContext } = req.body;
+  if (!message || !String(message).trim()) {
+    return res.status(400).json({ error: 'Assistant message is required' });
+  }
+
+  try {
+    const response = await runEmergencyAssistant({
+      message: String(message).trim(),
+      conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
+      location: location || null,
+      patientContext: patientContext || {},
+      geminiModel: aiModel
+    });
+
+    await logAudit(
+      'CLINICAL_AI',
+      'AI_ASSISTANT',
+      {
+        intent: response.intent,
+        engineSource: response.engineSource,
+        hospitalCount: response.recommendedHospitals?.length || 0,
+        resource: 'AIAssistant'
+      },
+      'INFO',
+      req.user?.id || null,
+      req.ip || req.connection?.remoteAddress
+    );
+
+    return res.json({ success: true, ...response });
+  } catch (err) {
+    console.error('[AI ASSISTANT ROUTE] Error processing query:', err.message);
+    return res.status(500).json({ error: 'AI Emergency Assistant processing failed' });
   }
 });
 
