@@ -15,43 +15,41 @@ class ERaktKoshService {
 
   /**
    * Search nearby blood banks by location and blood group.
+   * Respects APP_MODE=pilot|production fail-closed rule when ERAKTKOSH_API_KEY is unset.
    */
   async getBloodBanks(lat, lng, radiusKm = 15) {
-    if (this.isMock) {
-      console.log(`[ERAKTKOSH MOCK] Fetching blood banks near: ${lat}, ${lng} within ${radiusKm}km`);
-      // Return beautiful, premium local mock database
+    const strictMode = ['pilot', 'production'].includes(String(process.env.APP_MODE || '').toLowerCase());
+    const liveKey = process.env.ERAKTKOSH_API_KEY;
+    const isMockMode = !liveKey || liveKey === 'MOCK_ERAKTKOSH_KEY';
+
+    if (isMockMode) {
+      if (strictMode) {
+        return { status: 'UNAVAILABLE', source: 'UNAVAILABLE', banks: [], reason: 'ERAKTKOSH_API_KEY not configured in pilot/production mode' };
+      }
+      console.log(`[ERAKTKOSH MOCK] Fetching simulated external blood banks near: ${lat}, ${lng} within ${radiusKm}km`);
       return [
         {
           id: 'BB-001',
-          name: 'Red Cross Society Blood Bank',
+          name: 'Red Cross Society Blood Bank (Simulated)',
           phone: '+919845012345',
           lat: Number(lat) + 0.012,
           lng: Number(lng) - 0.008,
           emergency24x7: true,
+          source: 'SIMULATED',
           inventory: {
             'O-': 12, 'O+': 20, 'A-': 0, 'A+': 15, 'B-': 2, 'B+': 18, 'AB-': 1, 'AB+': 8
           }
         },
         {
           id: 'BB-002',
-          name: 'Metro City Hospital Blood Center',
+          name: 'Metro City Hospital Blood Center (Simulated)',
           phone: '+919886054321',
           lat: Number(lat) - 0.009,
           lng: Number(lng) + 0.015,
           emergency24x7: true,
+          source: 'SIMULATED',
           inventory: {
             'O-': 0, 'O+': 8, 'A-': 5, 'A+': 10, 'B-': 6, 'B+': 12, 'AB-': 0, 'AB+': 4
-          }
-        },
-        {
-          id: 'BB-003',
-          name: 'Govt General Hospital Blood Bank',
-          phone: '+919448099887',
-          lat: Number(lat) + 0.005,
-          lng: Number(lng) + 0.002,
-          emergency24x7: false,
-          inventory: {
-            'O-': 3, 'O+': 25, 'A-': 1, 'A+': 30, 'B-': 0, 'B+': 22, 'AB-': 2, 'AB+': 15
           }
         }
       ];
@@ -60,7 +58,7 @@ class ERaktKoshService {
     try {
       const response = await axios.get(`${this.apiUrl}/blood-banks/search`, {
         params: {
-          apiKey: this.apiKey,
+          apiKey: liveKey,
           latitude: lat,
           longitude: lng,
           radius: radiusKm

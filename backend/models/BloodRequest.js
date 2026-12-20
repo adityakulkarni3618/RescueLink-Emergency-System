@@ -9,7 +9,15 @@ module.exports = (sequelize) => {
     },
     hospital_id: {
       type: DataTypes.UUID,
-      allowNull: false
+      allowNull: true
+    },
+    requester_id: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    patient_name: {
+      type: DataTypes.STRING,
+      allowNull: true
     },
     blood_type: {
       type: DataTypes.STRING,
@@ -17,7 +25,16 @@ module.exports = (sequelize) => {
     },
     units: {
       type: DataTypes.INTEGER,
-      allowNull: false
+      allowNull: false,
+      defaultValue: 1
+    },
+    location: {
+      type: DataTypes.JSON,
+      allowNull: true
+    },
+    fulfilled_by_hospital_id: {
+      type: DataTypes.STRING,
+      allowNull: true
     },
     status: {
       type: DataTypes.STRING,
