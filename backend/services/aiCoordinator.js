@@ -725,12 +725,13 @@ async function runEmergencyAssistant({
   // Detect intent
   let intent = 'GENERAL_HELP';
   const asksHospital = /(hospital|bed|icu|ventilator|blood|nearest|recommend|compare|facility|trauma center|cardiac center)/i.test(lower);
+  const asksHospitalCapability = /(bed|icu|ventilator|blood|compare|nearest hospital|which hospital|recommend.*hospital)/i.test(lower);
   const asksDispatch = /(ambulance|dispatch|reroute|corridor|green corridor|eta|sos|paramedic|pickup)/i.test(lower);
   const asksSymptoms = /(pain|bleed|breath|stroke|unconscious|burn|fever|heart|seizure|chok|fracture|accident|crush|dizzy|vomit|spo2|bp|oxygen|pregnan|poison)/i.test(lower);
 
-  if (asksHospital && !asksSymptoms) intent = 'HOSPITAL_RECOMMENDATION';
-  else if (asksSymptoms) intent = 'EMERGENCY_TRIAGE';
-  else if (asksDispatch) intent = 'DISPATCH_COORDINATION';
+  if (asksSymptoms) intent = 'EMERGENCY_TRIAGE';
+  else if (asksDispatch && !asksHospitalCapability) intent = 'DISPATCH_COORDINATION';
+  else if (asksHospital) intent = 'HOSPITAL_RECOMMENDATION';
   else if (/(cpr|first aid|what should i do|help|guide)/i.test(lower)) intent = 'FIRST_AID_GUIDANCE';
 
   // Extract blood group mentioned inline (e.g. "O-", "AB+", "B+")
@@ -811,11 +812,11 @@ async function runEmergencyAssistant({
       urgencyAssessment.urgentMessage,
       `Recommended Dispatch: ${urgencyAssessment.suggestedAmbulanceType} ambulance -> ${urgencyAssessment.suggestedHospitalType}.`
     );
-  } else if (asksHospital && !hospitalMatch) {
+  } else if (intent === 'HOSPITAL_RECOMMENDATION' && !hospitalMatch) {
     replyParts.push(
       'Share or enable your GPS coordinates (lat/lng) so I can rank and compare verified hospitals by distance, ICU beds, ventilators, and blood inventory.'
     );
-  } else if (asksDispatch) {
+  } else if (intent === 'DISPATCH_COORDINATION') {
     replyParts.push(
       'RescueLink scans approved ambulances within 10 km and pre-alerts verified hospitals within 20 km, connecting the closest capable hospital first with live Green Corridor routing and en-route rerouting.'
     );
