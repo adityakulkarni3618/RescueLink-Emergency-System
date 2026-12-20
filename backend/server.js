@@ -792,12 +792,7 @@ app.post('/api/ocr/parse-report', (req, res) => {
   });
 });
 
-app.get('/api/status', (req, res) => {
-  res.json({
-    activeMissionsCount: Object.keys(activeRequests).length,
-    connectedRoles
-  });
-});
+// Duplicate unauthenticated /api/status route removed; handled by auth-scoped /api/status below
 
 app.get('/metrics', metricsAuthMiddleware, async (req, res) => {
   try {
