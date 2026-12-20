@@ -1434,12 +1434,48 @@ app.get('/api/patients/:id', authenticateToken, async (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
-  res.json({
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  let caller = null;
+  if (bearer) {
+    try {
+      const config = require('./utils/config');
+      caller = jwt.verify(bearer, config.JWT_SECRET);
+    } catch {
+      caller = null;
+    }
+  }
+
+  const basePayload = {
     activeMissionsCount: Object.keys(activeRequests).length,
-    activeRequests: Object.values(activeRequests).map(r => ({ id: r.id, status: r.status })),
-    connectedRoles,
-    hospitals: Object.values(hospitals).map(h => ({ id: h.id, name: h.name, socketId: h.socketId, lat: h.lat, lng: h.lng })),
-    ambulances: Object.values(ambulances).map(a => ({ unitId: a.unitId, socketId: a.socketId, available: a.available }))
+    connectedRoles
+  };
+
+  if (!caller || !['city_admin', 'hospital_admin', 'hospital', 'doctor', 'paramedic'].includes(caller.role)) {
+    return res.json(basePayload);
+  }
+
+  if (caller.role === 'city_admin') {
+    return res.json({
+      ...basePayload,
+      activeRequests: Object.values(activeRequests).map(r => ({ id: r.id, status: r.status })),
+      hospitals: Object.values(hospitals).map(h => ({ id: h.id, name: h.name, socketId: h.socketId, lat: h.lat, lng: h.lng })),
+      ambulances: Object.values(ambulances).map(a => ({ unitId: a.unitId, socketId: a.socketId, available: a.available }))
+    });
+  }
+
+  const callerHosp = caller.hospital_id || (caller.role === 'hospital' ? caller.id : null);
+  return res.json({
+    ...basePayload,
+    activeRequests: Object.values(activeRequests)
+      .filter(r => callerHosp && String(r.hospitalId) === String(callerHosp))
+      .map(r => ({ id: r.id, status: r.status })),
+    hospitals: Object.values(hospitals)
+      .filter(h => callerHosp && String(h.id) === String(callerHosp))
+      .map(h => ({ id: h.id, name: h.name, socketId: h.socketId, lat: h.lat, lng: h.lng })),
+    ambulances: Object.values(ambulances)
+      .filter(a => callerHosp && String(a.hospital_id || a.hospitalId) === String(callerHosp))
+      .map(a => ({ unitId: a.unitId, socketId: a.socketId, available: a.available }))
   });
 });
 
