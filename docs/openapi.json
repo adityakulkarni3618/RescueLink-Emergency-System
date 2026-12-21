@@ -265,7 +265,7 @@
         "tags": [
           "AI Copilot"
         ],
-        "summary": "Rank registered hospitals by ETA, bed capacity, and acuity",
+        "summary": "Analyze patient requirements and rank comparable hospitals by capability, blood stock, ICU/ventilator capacity, and ETA",
         "security": [],
         "responses": {
           "200": {
@@ -301,13 +301,34 @@
                   },
                   "news2": {
                     "type": "integer"
+                  },
+                  "symptoms": {
+                    "type": "string"
+                  },
+                  "bloodGroup": {
+                    "type": "string"
+                  },
+                  "criticalNeeds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "maxRadiusKm": {
+                    "type": "number"
                   }
                 }
               },
               "example": {
                 "lat": 18.5204,
                 "lng": 73.8567,
-                "news2": 7
+                "news2": 7,
+                "symptoms": "Severe chest pain and hypoxia",
+                "bloodGroup": "O-",
+                "criticalNeeds": [
+                  "ICU",
+                  "VENTILATOR"
+                ]
               }
             }
           }
@@ -6345,12 +6366,8 @@
         "tags": [
           "AI Copilot"
         ],
-        "summary": "Differential triage assessment from symptoms",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
+        "summary": "Urgency assessment, red-flag detection, and recommended next steps from symptoms & vitals",
+        "security": [],
         "responses": {
           "200": {
             "description": "Success",
@@ -6361,16 +6378,6 @@
                 },
                 "example": {
                   "status": "OK"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -6388,11 +6395,93 @@
                 "properties": {
                   "symptoms": {
                     "type": "string"
+                  },
+                  "age": {
+                    "type": "integer"
+                  },
+                  "bloodGroup": {
+                    "type": "string"
+                  },
+                  "vitals": {
+                    "type": "object"
+                  },
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lng": {
+                    "type": "number"
                   }
                 }
               },
               "example": {
-                "symptoms": "Crushing substernal chest pain radiating to left arm, diaphoresis"
+                "symptoms": "Crushing substernal chest pain radiating to left arm",
+                "age": 58,
+                "bloodGroup": "O-",
+                "vitals": {
+                  "spo2": 89,
+                  "heartRate": 122
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/assistant": {
+      "post": {
+        "tags": [
+          "AI Copilot"
+        ],
+        "summary": "Multi-turn natural-language AI Emergency Assistant for triage, hospital comparison, and dispatch coordination",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "status": "OK"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "conversationHistory": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "location": {
+                    "type": "object"
+                  },
+                  "patientContext": {
+                    "type": "object"
+                  }
+                }
+              },
+              "example": {
+                "message": "Which nearby hospital has ICU beds and O- blood for chest pain?",
+                "location": {
+                  "lat": 18.5204,
+                  "lng": 73.8567
+                }
               }
             }
           }

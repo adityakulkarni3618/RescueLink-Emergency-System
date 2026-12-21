@@ -74,6 +74,41 @@ function verifyToken(requiredRoles = []) {
   };
 }
 
+/**
+ * Optional authentication middleware: attaches req.user if a valid non-blacklisted Bearer token is sent,
+ * otherwise proceeds as an unauthenticated/guest request without blocking.
+ */
+function optionalVerifyToken() {
+  return async (req, res, next) => {
+    if (req.method === 'OPTIONS') return next();
+    try {
+      const authHeader = req.headers['authorization'];
+      const token = authHeader && authHeader.split(' ')[1];
+      if (!token) return next();
+
+      const blacklisted = await isTokenBlacklisted(token);
+      if (blacklisted) return next();
+
+      jwt.verify(token, JWT_SECRET, (err, decoded) => {
+        if (!err && decoded && !decoded.requiresMFA && !decoded.requiresMfaSetup) {
+          req.user = {
+            id: decoded.id,
+            name: decoded.name,
+            email: decoded.email,
+            role: decoded.role,
+            hospital_id: decoded.hospital_id,
+            isAmbulance: decoded.isAmbulance || false
+          };
+        }
+        return next();
+      });
+    } catch {
+      return next();
+    }
+  };
+}
+
 module.exports = {
-  verifyToken
+  verifyToken,
+  optionalVerifyToken
 };

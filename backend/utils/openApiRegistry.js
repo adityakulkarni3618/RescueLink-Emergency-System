@@ -140,14 +140,22 @@ const openApiPaths = {
   '/api/ai/predictive-hospital': {
     post: buildOp({
       tags: ['AI Copilot'],
-      summary: 'Rank registered hospitals by ETA, bed capacity, and acuity',
+      summary: 'Analyze patient requirements and rank comparable hospitals by capability, blood stock, ICU/ventilator capacity, and ETA',
       auth: false,
       bodySchema: {
         type: 'object',
         required: ['lat', 'lng'],
-        properties: { lat: { type: 'number' }, lng: { type: 'number' }, news2: { type: 'integer' } }
+        properties: {
+          lat: { type: 'number' },
+          lng: { type: 'number' },
+          news2: { type: 'integer' },
+          symptoms: { type: 'string' },
+          bloodGroup: { type: 'string' },
+          criticalNeeds: { type: 'array', items: { type: 'string' } },
+          maxRadiusKm: { type: 'number' }
+        }
       },
-      bodyExample: { lat: 18.5204, lng: 73.8567, news2: 7 }
+      bodyExample: { lat: 18.5204, lng: 73.8567, news2: 7, symptoms: 'Severe chest pain and hypoxia', bloodGroup: 'O-', criticalNeeds: ['ICU', 'VENTILATOR'] }
     })
   },
 
@@ -630,7 +638,42 @@ const openApiPaths = {
 
   // 21. AI Copilot (routes/aiCopilot.js)
   '/api/ai/copilot': {
-    post: buildOp({ tags: ['AI Copilot'], summary: 'Differential triage assessment from symptoms', bodySchema: { type: 'object', required: ['symptoms'], properties: { symptoms: { type: 'string' } } }, bodyExample: { symptoms: 'Crushing substernal chest pain radiating to left arm, diaphoresis' } })
+    post: buildOp({
+      tags: ['AI Copilot'],
+      summary: 'Urgency assessment, red-flag detection, and recommended next steps from symptoms & vitals',
+      auth: false,
+      bodySchema: {
+        type: 'object',
+        required: ['symptoms'],
+        properties: {
+          symptoms: { type: 'string' },
+          age: { type: 'integer' },
+          bloodGroup: { type: 'string' },
+          vitals: { type: 'object' },
+          lat: { type: 'number' },
+          lng: { type: 'number' }
+        }
+      },
+      bodyExample: { symptoms: 'Crushing substernal chest pain radiating to left arm', age: 58, bloodGroup: 'O-', vitals: { spo2: 89, heartRate: 122 } }
+    })
+  },
+  '/api/ai/assistant': {
+    post: buildOp({
+      tags: ['AI Copilot'],
+      summary: 'Multi-turn natural-language AI Emergency Assistant for triage, hospital comparison, and dispatch coordination',
+      auth: false,
+      bodySchema: {
+        type: 'object',
+        required: ['message'],
+        properties: {
+          message: { type: 'string' },
+          conversationHistory: { type: 'array', items: { type: 'object' } },
+          location: { type: 'object' },
+          patientContext: { type: 'object' }
+        }
+      },
+      bodyExample: { message: 'Which nearby hospital has ICU beds and O- blood for chest pain?', location: { lat: 18.5204, lng: 73.8567 } }
+    })
   },
   '/api/ai/soap': {
     post: buildOp({ tags: ['AI Copilot'], summary: 'Generate structured S.O.A.P clinical note', bodySchema: { type: 'object', required: ['notes'], properties: { notes: { type: 'string' }, vitalsHistory: { type: 'array', items: { type: 'object' } } } }, bodyExample: { notes: '62yo male with chest pain, O2 4L NC started', vitalsHistory: [{ heartRate: 108, spo2: 93, systolic: 96 }] } })

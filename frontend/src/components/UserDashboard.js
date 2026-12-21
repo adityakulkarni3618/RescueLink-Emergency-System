@@ -2319,11 +2319,20 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
       {/* AI Emergency Copilot */}
       {showAICopilot && (
         <AIEmergencyCopilot
+          userLocation={userLocation}
+          patientData={patientData}
           onClose={() => setShowAICopilot(false)}
+          onTriggerSOS={() => { setShowAICopilot(false); requestSOSDispatch(); }}
+          onOpenBloodNetwork={() => { setShowAICopilot(false); setShowBloodNetwork(true); }}
+          onOpenCPRGuide={() => { setShowAICopilot(false); routeTo('cpr-guide'); }}
           onAnalysisComplete={(result, symptoms) => {
             setAiAnalysisResult(result);
             const condition = result.detectedCondition || symptoms || '';
-            setPatientData(prev => ({ ...prev, condition }));
+            setPatientData(prev => ({
+              ...prev,
+              condition,
+              bloodGroup: result.recommendedBloodGroup || prev.bloodGroup
+            }));
             setShowAICopilot(false);
           }}
         />
