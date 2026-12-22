@@ -13,6 +13,13 @@ import CustomAlert from './components/CustomAlert';
 import axios from 'axios';
 import PatientPortal from './components/PatientPortal';
 import { MfaVerifyScreen } from './components/MfaVerifyScreen';
+import FoldOtpVerification from './components/ui/FoldOtpVerification';
+import {
+  VelocityTiltCard,
+  MagneticButton,
+  TabPillGlide,
+  ButtonToProgress,
+} from './components/ui/MotionPrimitives';
 import CorridorPanel from './components/CorridorPanel';
 import SimulationDashboard from './components/SimulationDashboard';
 
@@ -1174,10 +1181,11 @@ function RoleSelector({ onSelect }) {
             glow: 'rgba(255,184,0,0.25)',
           },
         ].map(({ role, emoji, title, subtitle, desc, color, glow }) => (
-          <div
+          <VelocityTiltCard
             key={role}
             className="role-card"
             onClick={() => onSelect(role)}
+            maxTilt={7}
             style={{
               width: 280, padding: '32px 28px',
               background: 'rgba(10,22,48,0.8)',
@@ -1210,18 +1218,22 @@ function RoleSelector({ onSelect }) {
                 {desc}
               </div>
 
-              <button style={{
-                width: '100%', marginTop: 24, padding: '12px',
-                background: `linear-gradient(135deg, ${color}22, ${color}44)`,
-                border: `1px solid ${color}66`,
-                borderRadius: 6, color, fontFamily: "'Orbitron'",
-                fontSize: 12, fontWeight: 700, letterSpacing: '0.15em',
-                cursor: 'pointer', transition: 'all 0.2s',
-              }}>
+              <MagneticButton
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onSelect(role); }}
+                style={{
+                  width: '100%', marginTop: 24, padding: '12px',
+                  background: `linear-gradient(135deg, ${color}22, ${color}44)`,
+                  border: `1px solid ${color}66`,
+                  borderRadius: 6, color, fontFamily: "'Orbitron'",
+                  fontSize: 12, fontWeight: 700, letterSpacing: '0.15em',
+                  cursor: 'pointer', transition: 'all 0.2s',
+                }}
+              >
                 ENTER SYSTEM →
-              </button>
+              </MagneticButton>
             </div>
-          </div>
+          </VelocityTiltCard>
         ))}
       </div>
 
@@ -1382,21 +1394,16 @@ function MfaSetupScreen({ setupToken, pendingApproval = false, onComplete, onCan
               <div style={{ width: 180, height: 180, background: '#050f28', border: '1px dashed #00c8ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00c8ff' }}>Loading QR Code...</div>
             )}
 
-            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label style={{ fontSize: 11, color: 'rgba(160,200,255,0.6)', letterSpacing: '0.1em', fontFamily: "'Share Tech Mono'" }}>6-DIGIT CODE</label>
-              <input
-                type="text"
+            <div style={{ width: '100%' }}>
+              <FoldOtpVerification
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="000000"
-                required
-                maxLength={6}
-                style={{
-                  padding: '12px', background: 'rgba(5,15,40,0.6)',
-                  border: '1px solid rgba(0,200,255,0.2)', borderRadius: 6,
-                  color: '#fff', fontSize: 16, fontFamily: 'inherit', outline: 'none',
-                  textAlign: 'center', letterSpacing: '4px'
-                }}
+                onChange={(val) => { setCode(val); if (error) setError(''); }}
+                status={loading ? 'checking' : backupCodes.length > 0 ? 'success' : error ? 'error' : 'idle'}
+                errorMessage={error}
+                autoTriggerLength={0}
+                title="Confirm 6-digit code"
+                subtitle="Enter code shown in your Authenticator app"
+                variant="compact"
               />
             </div>
 
@@ -2136,8 +2143,16 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
             </p>
             <img src={regQrCode} alt="2FA QR" style={{ border: '4px solid #fff', borderRadius: 8, width: 160, height: 160 }} />
             <div style={{ width: '100%' }}>
-              <label style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>CONFIRMATION CODE</label>
-              <input type="text" value={regVerifyCode} onChange={(e) => setRegVerifyCode(e.target.value)} required placeholder="e.g. 123456" className="rl-input" style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', letterSpacing: 2 }} />
+              <FoldOtpVerification
+                value={regVerifyCode}
+                onChange={(val) => { setRegVerifyCode(val); if (error) setError(''); }}
+                status={loading ? 'checking' : isSignupSuccess ? 'success' : error ? 'error' : 'idle'}
+                errorMessage={error}
+                autoTriggerLength={0}
+                title="Confirm 2FA Code"
+                subtitle="Enter 6-digit code from Authenticator"
+                variant="compact"
+              />
             </div>
             <button type="submit" disabled={loading} className="rl-btn-primary" style={{ width: '100%' }}>
               {loading ? 'VERIFYING...' : 'COMPLETE SIGNUP →'}
@@ -2186,16 +2201,18 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
               </>
             ) : (
               <>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <label style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>6-DIGIT VERIFICATION CODE</label>
-                  <input
-                    type="text"
+                <div style={{ width: '100%' }}>
+                  <FoldOtpVerification
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    required
-                    placeholder="e.g. 123456"
-                    className="rl-input"
-                    style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', letterSpacing: 3, fontWeight: 'bold' }}
+                    onChange={(val) => { setOtpCode(val); if (error) setError(''); }}
+                    status={loading ? 'checking' : error ? 'error' : 'idle'}
+                    errorMessage={error}
+                    contactHint={recoveryContact}
+                    onResend={() => handleRequestOtp({ preventDefault: () => {} })}
+                    autoTriggerLength={0}
+                    title="Enter recovery OTP"
+                    subtitle="6-digit verification code sent via selected channel"
+                    variant="compact"
                   />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -2246,10 +2263,16 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
           <>
             {/* Login / Register Toggle Tabs */}
             {defaultRole && defaultRole !== 'admin' && defaultRole !== 'family' && (
-              <div style={{ display: 'flex', background: 'rgba(0,200,255,0.05)', borderRadius: 6, padding: 3, marginBottom: 20, border: '1px solid rgba(0,200,255,0.1)' }}>
-                <button type="button" onClick={() => setIsRegister(false)} style={{ flex: 1, padding: '8px 0', border: 'none', background: !isRegister ? 'rgba(0,200,255,0.15)' : 'none', color: !isRegister ? '#00c8ff' : 'rgba(160,200,255,0.6)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer', borderRadius: 4 }}>{t('auth.login')}</button>
-                <button type="button" onClick={() => setIsRegister(true)} style={{ flex: 1, padding: '8px 0', border: 'none', background: isRegister ? 'rgba(0,200,255,0.15)' : 'none', color: isRegister ? '#00c8ff' : 'rgba(160,200,255,0.6)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer', borderRadius: 4 }}>{t('auth.registerNew')}</button>
-              </div>
+              <TabPillGlide
+                tabs={[
+                  { id: 'login', label: t('auth.login') },
+                  { id: 'register', label: t('auth.registerNew') }
+                ]}
+                activeId={isRegister ? 'register' : 'login'}
+                onSelect={(tabId) => setIsRegister(tabId === 'register')}
+                containerStyle={{ marginBottom: 20, width: '100%' }}
+                tabStyle={{ flex: 1, fontSize: 11, padding: '8px 0' }}
+              />
             )}
 
             {!isRegister ? (
@@ -2311,9 +2334,16 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                     </span>
                   </div>
                 </div>
-                <button type="submit" disabled={loading} className="rl-btn-primary" style={{ width: '100%', marginTop: 8 }}>
-                  {loading ? t('auth.authenticating') : t('auth.accessSystem')}
-                </button>
+                <ButtonToProgress
+                  type="submit"
+                  status={loading ? 'loading' : error ? 'error' : 'idle'}
+                  idleLabel={t('auth.accessSystem')}
+                  loadingLabel={t('auth.authenticating')}
+                  errorLabel={t('auth.accessSystem')}
+                  disabled={loading}
+                  className="rl-btn-primary"
+                  style={{ width: '100%', marginTop: 8 }}
+                />
                 {defaultRole === 'user' && (
                   <button type="button" disabled={guestLoading} onClick={triggerGuestEmergencySOS} style={{ width: '100%', marginTop: 8, padding: '12px', background: 'linear-gradient(135deg, #ff3333, #aa0000)', border: '1px solid #ff4444', color: '#fff', borderRadius: 6, fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', cursor: guestLoading ? 'wait' : 'pointer', boxShadow: '0 0 15px rgba(255,0,0,0.3)', letterSpacing: '0.05em' }}>
                     {guestLoading ? '⏳ STARTING EMERGENCY DISPATCH...' : `🚨 ${t('sos.guestEmergencyDispatch')}`}
@@ -3443,18 +3473,15 @@ function SecurityModal({ isOpen, onClose, token }) {
             )}
 
             <div style={{ width: '100%' }}>
-              <label style={{ fontSize: 11, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>VERIFICATION CODE</label>
-              <input
-                type="text"
+              <FoldOtpVerification
                 value={verifyCode}
-                onChange={(e) => setVerifyCode(e.target.value)}
-                placeholder="6-digit authenticator code"
-                required
-                style={{
-                  width: '100%', padding: 12, background: 'rgba(5,15,40,0.6)',
-                  border: '1px solid rgba(0,200,255,0.2)', borderRadius: 6,
-                  color: '#fff', fontSize: 14, outline: 'none', textAlign: 'center', letterSpacing: '2px', boxSizing: 'border-box'
-                }}
+                onChange={(val) => { setVerifyCode(val); if (error) setError(''); }}
+                status={loading ? 'checking' : newBackupCodes.length > 0 ? 'success' : error ? 'error' : 'idle'}
+                errorMessage={error}
+                autoTriggerLength={0}
+                title="Verify 2FA Setup"
+                subtitle="Enter the 6-digit authenticator code"
+                variant="compact"
               />
             </div>
 

@@ -13,6 +13,7 @@ import PhysiologicalWaveforms from './PhysiologicalWaveforms';
 import VerificationPanel from './VerificationPanel';
 import { MfaVerifyScreen } from './MfaVerifyScreen';
 import { API_BASE_URL } from '../config/api';
+import { SearchExpand, SkeletonHandoff } from './ui/MotionPrimitives';
 
 const SERVER_URL = API_BASE_URL;
 
@@ -1629,13 +1630,14 @@ function RegistryPanel() {
           </span>
         </div>
 
-        {/* Search + Date Filters */}
+        {/* Search + Date Filters (08. Search Expand) */}
         <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            style={{ ...S.input, minWidth: 220, flex: 1 }}
-            placeholder={`Search ${entityTab} by name, ID, email…`}
+          <SearchExpand
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onChange={setSearchQuery}
+            placeholder={`Search ${entityTab} by name, ID, email…`}
+            expandedWidth={280}
+            ariaLabel={`Search ${entityTab}`}
           />
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ fontSize: 9, color: 'rgba(160,200,255,0.4)', fontFamily: "'Orbitron'" }}>FROM</span>
@@ -1651,30 +1653,28 @@ function RegistryPanel() {
         </div>
       </div>
 
-      {/* Table */}
+      {/* Table (05. Skeleton Handoff) */}
       <div style={{ ...S.card, padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: 'rgba(0,200,255,0.5)', fontFamily: "'Orbitron'", fontSize: 12 }}>
-            ⏳ LOADING REGISTRY DATA…
-          </div>
-        ) : filtered.length === 0 ? (
-          <div style={{ padding: 40, textAlign: 'center', color: 'rgba(160,200,255,0.3)', fontFamily: "'Orbitron'", fontSize: 12 }}>
-            NO RECORDS FOUND — TRY ADJUSTING YOUR SEARCH OR DATE RANGE
-          </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
-              <thead style={{ background: 'rgba(0,0,0,0.4)', position: 'sticky', top: 0, zIndex: 2 }}>
-                <tr>
-                  {getColumns().map(col => <th key={col} style={S.th}>{col}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((row, idx) => renderRow(row, idx))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <SkeletonHandoff loading={loading} rows={4}>
+          {filtered.length === 0 ? (
+            <div style={{ padding: 40, textAlign: 'center', color: 'rgba(160,200,255,0.3)', fontFamily: "'Orbitron'", fontSize: 12 }}>
+              NO RECORDS FOUND — TRY ADJUSTING YOUR SEARCH OR DATE RANGE
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+                <thead style={{ background: 'rgba(0,0,0,0.4)', position: 'sticky', top: 0, zIndex: 2 }}>
+                  <tr>
+                    {getColumns().map(col => <th key={col} style={S.th}>{col}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((row, idx) => renderRow(row, idx))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SkeletonHandoff>
       </div>
     </div>
   );

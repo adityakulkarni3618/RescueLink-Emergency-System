@@ -18,6 +18,7 @@ import { MfaVerifyScreen } from './MfaVerifyScreen';
 import CorridorPanel from './CorridorPanel';
 import LiveRouteMap from './LiveRouteMap';
 import { API_BASE_URL } from '../config/api';
+import { ToggleSquash } from './ui/MotionPrimitives';
 
 // THREE is dynamically imported inside ThreeDResuscitationMonitor to prevent TDZ crash
 
@@ -4764,8 +4765,12 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
                                 <td style={{ padding: 12, fontFamily: "'Share Tech Mono'" }}>{doc.mobile || 'N/A'}</td>
                                 <td style={{ padding: 12, fontSize: 12, opacity: 0.8 }}>{doc.email}</td>
                                 <td style={{ padding: 12 }}>
-                                  <button
-                                    onClick={async () => {
+                                  <ToggleSquash
+                                    checked={Boolean(doc.is_on_duty)}
+                                    label={doc.is_on_duty ? 'ON SHIFT' : 'OFF DUTY'}
+                                    size="sm"
+                                    onColor="#00ff88"
+                                    onChange={async () => {
                                       const hospId = authHospital?.hospitalId || activeHospitalId;
                                       const token = sessionStorage.getItem('rescuelink_token');
                                       try {
@@ -4786,20 +4791,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
                                         console.error(e);
                                       }
                                     }}
-                                    style={{
-                                      padding: '4px 10px',
-                                      background: doc.is_on_duty ? 'rgba(0,255,136,0.15)' : 'rgba(255,255,255,0.05)',
-                                      border: `1px solid ${doc.is_on_duty ? '#00ff88' : 'rgba(255,255,255,0.2)'}`,
-                                      borderRadius: 4,
-                                      color: doc.is_on_duty ? '#00ff88' : 'rgba(255,255,255,0.6)',
-                                      fontSize: 10,
-                                      fontFamily: "'Orbitron'",
-                                      fontWeight: 'bold',
-                                      cursor: 'pointer'
-                                    }}
-                                  >
-                                    {doc.is_on_duty ? 'ON SHIFT' : 'OFF DUTY'}
-                                  </button>
+                                  />
                                 </td>
                                 <td style={{ padding: 12 }}>
                                   <select

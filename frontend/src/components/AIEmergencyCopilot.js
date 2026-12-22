@@ -1,5 +1,11 @@
 import React, { useState, useRef } from 'react';
 import { API_BASE_URL } from '../config/api';
+import {
+  TabPillGlide,
+  SkeletonHandoff,
+  ButtonToProgress,
+  LiquidHeart,
+} from './ui/MotionPrimitives';
 
 const getServerUrl = () => API_BASE_URL;
 
@@ -384,8 +390,9 @@ export default function AIEmergencyCopilot({
           background: 'rgba(0,200,255,0.03)'
         }}>
           <div>
-            <div style={{ fontFamily: "'Orbitron'", fontSize: 16, color: '#00c8ff', fontWeight: 700, letterSpacing: '0.08em' }}>
-              🧠 RESCUELINK AI EMERGENCY INTELLIGENCE
+            <div style={{ fontFamily: "'Orbitron'", fontSize: 16, color: '#00c8ff', fontWeight: 700, letterSpacing: '0.08em', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <LiquidHeart bpm={heartRate || 84} fillPercent={spo2 || 82} size={22} color="#ff3b5c" />
+              <span>RESCUELINK AI EMERGENCY INTELLIGENCE</span>
             </div>
             <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.55)', marginTop: 4, fontFamily: "'Share Tech Mono'" }}>
               Urgency Triage • Smart Hospital Comparison • Conversational Coordinator • ACLS
@@ -397,37 +404,23 @@ export default function AIEmergencyCopilot({
           }}>×</button>
         </div>
 
-        {/* Tab Selection */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '1px solid rgba(0,200,255,0.1)', padding: '0 20px', background: 'rgba(0,0,0,0.25)' }}>
-          {[
-            { id: 'triage', label: '🚨 AI ASSESSMENT' },
-            { id: 'hospitals', label: '🏥 HOSPITAL MATCH' },
-            { id: 'assistant', label: '💬 AI ASSISTANT' },
-            { id: 'protocol', label: '📋 ACLS PROTOCOLS' },
-            { id: 'dosage', label: '💊 DOSAGE CALC' }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setActiveTab(tab.id);
-                setError('');
-                if (tab.id === 'hospitals' && !hospResults) compareHospitals();
-              }}
-              style={{
-                padding: '12px 14px',
-                background: 'transparent',
-                border: 'none',
-                borderBottom: activeTab === tab.id ? '2px solid #00c8ff' : '2px solid transparent',
-                color: activeTab === tab.id ? '#00c8ff' : 'rgba(160,200,255,0.55)',
-                fontFamily: "'Orbitron'",
-                fontSize: 10.5,
-                cursor: 'pointer',
-                fontWeight: activeTab === tab.id ? 700 : 400
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
+        {/* Tab Selection (04. Tab Pill Glide) */}
+        <div style={{ padding: '10px 20px', borderBottom: '1px solid rgba(0,200,255,0.1)', background: 'rgba(0,0,0,0.25)' }}>
+          <TabPillGlide
+            tabs={[
+              { id: 'triage', label: '🚨 AI ASSESSMENT' },
+              { id: 'hospitals', label: '🏥 HOSPITAL MATCH' },
+              { id: 'assistant', label: '💬 AI ASSISTANT' },
+              { id: 'protocol', label: '📋 ACLS PROTOCOLS' },
+              { id: 'dosage', label: '💊 DOSAGE CALC' }
+            ]}
+            activeId={activeTab}
+            onSelect={(tabId) => {
+              setActiveTab(tabId);
+              setError('');
+              if (tabId === 'hospitals' && !hospResults) compareHospitals();
+            }}
+          />
         </div>
 
         <div style={{ padding: '22px 26px' }}>
@@ -683,12 +676,19 @@ export default function AIEmergencyCopilot({
                   placeholder="Condition/specialty filter (e.g. chest pain, stroke)..."
                   style={{ flex: 1, minWidth: 180, padding: '7px 10px', borderRadius: 8, background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,200,255,0.2)', color: '#fff' }}
                 />
-                <button onClick={() => compareHospitals()} disabled={loadingHospitals} style={{
-                  padding: '8px 16px', borderRadius: 8, border: 'none', background: '#00c8ff', color: '#000',
-                  fontFamily: "'Orbitron'", fontSize: 11, fontWeight: 700, cursor: 'pointer'
-                }}>
-                  {loadingHospitals ? 'RANKING...' : '⚡ MATCH HOSPITALS'}
-                </button>
+                <ButtonToProgress
+                  type="button"
+                  onClick={() => compareHospitals()}
+                  disabled={loadingHospitals}
+                  status={loadingHospitals ? 'loading' : hospResults ? 'success' : 'idle'}
+                  idleLabel="⚡ MATCH HOSPITALS"
+                  loadingLabel="RANKING..."
+                  successLabel="⚡ REFRESH MATCH"
+                  style={{
+                    padding: '8px 16px', borderRadius: 8, border: 'none', background: '#00c8ff', color: '#000',
+                    fontFamily: "'Orbitron'", fontSize: 11, fontWeight: 700, cursor: 'pointer'
+                  }}
+                />
               </div>
 
               {hospMeta && (
@@ -699,14 +699,15 @@ export default function AIEmergencyCopilot({
                 </div>
               )}
 
-              {hospResults && hospResults.length === 0 && (
-                <div style={{ padding: 20, textAlign: 'center', color: 'rgba(160,200,255,0.7)', background: 'rgba(255,255,255,0.03)', borderRadius: 10 }}>
-                  No verified active hospitals found within 25 km of those coordinates.
-                </div>
-              )}
+              <SkeletonHandoff loading={loadingHospitals} rows={3}>
+                {hospResults && hospResults.length === 0 && (
+                  <div style={{ padding: 20, textAlign: 'center', color: 'rgba(160,200,255,0.7)', background: 'rgba(255,255,255,0.03)', borderRadius: 10 }}>
+                    No verified active hospitals found within 25 km of those coordinates.
+                  </div>
+                )}
 
-              {hospResults && hospResults.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {hospResults && hospResults.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {hospResults.map((h, idx) => (
                     <div key={h.id || idx} style={{
                       background: idx === 0 ? 'rgba(0,255,136,0.06)' : 'rgba(255,255,255,0.03)',
@@ -744,7 +745,8 @@ export default function AIEmergencyCopilot({
                     </div>
                   ))}
                 </div>
-              )}
+                )}
+              </SkeletonHandoff>
             </>
           )}
 

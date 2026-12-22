@@ -13,6 +13,12 @@ import GoodSamaritanPanel from './GoodSamaritanPanel';
 import DroneDispatchPanel from './DroneDispatchPanel';
 import { API_BASE_URL } from '../config/api';
 import { COUNTRY_STANDARDS, detectDefaultCountryCode, getCountryStandard, setSelectedCountryCode } from '../config/globalStandards';
+import FoldOtpVerification from './ui/FoldOtpVerification';
+import {
+  OriginAwareMenu,
+  HoldToConfirmButton,
+  LiquidHeart,
+} from './ui/MotionPrimitives';
 
 
 const isValidLatLng = (loc) => {
@@ -199,6 +205,9 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
   const [isScanning, setIsScanning] = useState(false);
   const [otpTransactionId, setOtpTransactionId] = useState(null);
   const [showOtpModal, setShowOtpModal] = useState(false);
+  const [hieOtpCode, setHieOtpCode] = useState('');
+  const [hieOtpStatus, setHieOtpStatus] = useState('idle');
+  const [hieOtpError, setHieOtpError] = useState('');
   const [tempNationalId, setTempNationalId] = useState('');
   const [etaSeconds, setEtaSeconds] = useState(null);
   const [sosMode, setSosMode] = useState(false);
@@ -620,24 +629,29 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
   };
 
   const verifyHieOtp = async (otp) => {
+    const code = String(otp || hieOtpCode || '').trim();
+    if (!code) return;
+    setHieOtpStatus('checking');
+    setHieOtpError('');
     try {
       const res = await fetch('/api/hie/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transactionId: otpTransactionId, otp, nationalId: tempNationalId })
+        body: JSON.stringify({ transactionId: otpTransactionId, otp: code, nationalId: tempNationalId })
       });
       const data = await res.json();
-      
+
       if (data.error) throw new Error(data.error);
 
+      setHieOtpStatus('success');
       setPatientData(prev => {
         let extractedMobile = '';
         if (data.emergencyContact && data.emergencyContact.includes('–')) {
           extractedMobile = data.emergencyContact.split('–')[1].trim();
         }
-        const verifiedData = { 
-          ...data, 
-          isVerified: true, 
+        const verifiedData = {
+          ...data,
+          isVerified: true,
           name: data.name || prev.name,
           mobile: extractedMobile || prev.mobile || ''
         };
@@ -646,10 +660,15 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         }
         return { ...prev, ...verifiedData };
       });
-      setShowOtpModal(false);
-      setOtpTransactionId(null);
+      setTimeout(() => {
+        setShowOtpModal(false);
+        setOtpTransactionId(null);
+        setHieOtpCode('');
+        setHieOtpStatus('idle');
+      }, 900);
     } catch (e) {
-      showAlert(`❌ Invalid OTP: ${e.message}`);
+      setHieOtpStatus('error');
+      setHieOtpError(e.message || 'Incorrect verification code');
     }
   };
 
@@ -1410,9 +1429,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           {mobileMenuOpen ? '✕' : '☰'}
         </button>
 
-        {/* Quick Menu Dropdown Panel */}
-        {mobileMenuOpen && (
-          <div className="ud-mobile-dropdown">
+        {/* Quick Menu Dropdown Panel (07. Origin-Aware Menu) */}
+        <OriginAwareMenu open={mobileMenuOpen} origin="top right" className="ud-mobile-dropdown">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 8, borderBottom: '1px solid rgba(0,200,255,0.18)' }}>
               <div style={{ width: 8, height: 8, borderRadius: '50%', background: socket?.connected ? '#00ff88' : '#ff4444', boxShadow: socket?.connected ? '0 0 8px #00ff88' : '0 0 6px #ff4444' }} />
               <span style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'" }}>GATEWAY: {socket?.connected ? 'ACTIVE' : 'OFFLINE'}</span>
@@ -1443,8 +1461,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('account-settings'); setMobileMenuOpen(false); }}>
               ⚙️ ACCOUNT SETTINGS &amp; 2FA
             </button>
-          </div>
-        )}
+        </OriginAwareMenu>
       </div>
 
       <div className="main-content-layout" style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
@@ -1648,7 +1665,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           <div className="feature-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 16 }}>
             {[
               { icon: '🧠', label: t('nav.aiCopilot'), sublabel: t('nav.analyzeSymptoms'), color: '#00c8ff', action: () => routeTo('ai-copilot') },
-              { icon: '❤️', label: t('sos.mobileCprGuide'), sublabel: t('nav.lifeSavingMode'), color: '#ff4444', action: () => routeTo('cpr') },
+              { icon: <LiquidHeart bpm={110} fillPercent={84} size={22} color="#ff3b5c" />, label: t('sos.mobileCprGuide'), sublabel: t('nav.lifeSavingMode'), color: '#ff4444', action: () => routeTo('cpr') },
               { icon: '🩸', label: t('nav.bloodNet'), sublabel: t('nav.findBloodBanks'), color: '#ff4444', action: () => routeTo('blood-network') },
               { icon: '🚑', label: 'MARKETPLACE', sublabel: 'Book ambulance', color: '#ffb800', action: () => routeTo('marketplace') },
               { icon: '🧍', label: t('portal.tabs.overview'), sublabel: 'My Medical File', color: '#00c8ff', action: () => routeTo('health-portal') },
@@ -2248,52 +2265,44 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           {/* 🔐 ABDM CONSENT GATEWAY (OTP MODAL) */}
           {showOtpModal && (
             <div style={{
-              position: 'fixed', inset: 0, background: 'rgba(0,10,30,0.95)', zIndex: 99999,
+              position: 'fixed', inset: 0, background: 'rgba(0,10,30,0.9)', zIndex: 99999,
               display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(10px)'
             }}>
-              <div style={{
-                background: 'linear-gradient(135deg, #0a1e3a 0%, #020814 100%)',
-                border: '1px solid #00c8ff', borderRadius: 20, width: 400, padding: 40,
-                textAlign: 'center', boxShadow: '0 0 50px rgba(0,200,255,0.2)'
-              }}>
-                <div style={{ fontSize: 48, marginBottom: 20 }}>🔐</div>
-                <h2 style={{ fontFamily: "'Orbitron'", color: '#00c8ff', marginBottom: 10, fontSize: 18 }}>ABDM CONSENT REQUIRED</h2>
-                <p style={{ fontSize: 13, color: 'rgba(160,200,255,0.7)', marginBottom: 30, lineHeight: 1.5 }}>
-                  A secure consent request has been sent to the mobile number registered with ID: <strong>{tempNationalId}</strong>.<br/><br/>
-                  Please enter the 6-digit verification code to release medical records.
-                </p>
-                
-                <input 
-                  type="text" 
-                  maxLength="6"
-                  placeholder="· · · · · ·"
-                  onKeyUp={(e) => {
-                    if (e.target.value.length === 6) verifyHieOtp(e.target.value);
+              <div style={{ width: '92%', maxWidth: 420 }}>
+                <FoldOtpVerification
+                  value={hieOtpCode}
+                  onChange={(val) => {
+                    setHieOtpCode(val);
+                    if (hieOtpStatus === 'error') {
+                      setHieOtpStatus('idle');
+                      setHieOtpError('');
+                    }
                   }}
-                  style={{
-                    width: '100%', background: 'rgba(0,0,0,0.3)', border: '2px solid rgba(0,200,255,0.3)',
-                    borderRadius: 12, padding: '15px', color: '#fff', fontSize: 24, textAlign: 'center',
-                    letterSpacing: 8, fontFamily: "'Orbitron'", outline: 'none', marginBottom: 20
-                  }}
+                  onComplete={(code) => verifyHieOtp(code)}
+                  status={hieOtpStatus}
+                  errorMessage={hieOtpError}
+                  brandName="ABDM • RescueLink"
+                  title="ABDM Consent Verification"
+                  subtitle="Enter the 6-digit verification code to release medical records for ID:"
+                  contactHint={tempNationalId}
+                  verifiedTitle="Consent Verified"
+                  verifiedSubtitle="Medical history & ABHA profile securely unlocked."
+                  variant="card"
                 />
-                
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <button 
-                    onClick={() => setShowOtpModal(false)}
-                    style={{ flex: 1, padding: 12, background: 'transparent', border: '1px solid rgba(255,255,255,0.2)', color: 'rgba(255,255,255,0.5)', borderRadius: 8, cursor: 'pointer' }}
+                <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+                  <button
+                    onClick={() => { setShowOtpModal(false); setHieOtpCode(''); setHieOtpStatus('idle'); setHieOtpError(''); }}
+                    style={{ flex: 1, padding: 12, background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.2)', color: '#fff', borderRadius: 10, cursor: 'pointer' }}
                   >
                     CANCEL
                   </button>
-                  <button 
-                    onClick={() => verifyHieOtp(document.querySelector('input[placeholder="· · · · · ·"]').value)}
-                    style={{ flex: 2, padding: 12, background: '#00c8ff', border: 'none', color: '#000', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', fontFamily: "'Orbitron'" }}
+                  <button
+                    onClick={() => verifyHieOtp(hieOtpCode)}
+                    disabled={hieOtpStatus === 'checking' || hieOtpCode.length < 6}
+                    style={{ flex: 2, padding: 12, background: '#00c8ff', border: 'none', color: '#000', borderRadius: 10, fontWeight: 'bold', cursor: 'pointer', fontFamily: "'Orbitron'" }}
                   >
-                    VERIFY & FETCH
+                    VERIFY &amp; FETCH
                   </button>
-                </div>
-                
-                <div style={{ marginTop: 25, fontSize: 10, color: 'rgba(160,200,255,0.3)', letterSpacing: 1 }}>
-                  OFFICIAL NATIONAL HEALTH AUTHORITY GATEWAY v2.1
                 </div>
               </div>
             </div>
@@ -2986,8 +2995,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
               Only cancel if you no longer require emergency assistance.
             </div>
             <div style={{ display: 'flex', gap: 12 }}>
-              <button
-                onClick={() => {
+              <HoldToConfirmButton
+                onConfirm={() => {
                   setAbortConfirm(false);
                   if (currentReqId && socket) socket.emit('cancel-request', { reqId: currentReqId });
                   setRequestStatus('idle'); setCurrentReqId(null); setAssignedAmbulanceId(null);
@@ -2996,10 +3005,13 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
                   localStorage.removeItem('user_currentReqId');
                   setPatientData({ name: '', age: '', bloodGroup: 'O+', condition: '', isVerified: false });
                 }}
+                holdHint="HOLD TO ABORT..."
+                holdDurationMs={900}
+                color="#ff6b35"
                 style={{ flex: 1, padding: '12px', background: 'rgba(255,107,53,0.15)', border: '1px solid rgba(255,107,53,0.5)', borderRadius: 8, color: '#ff6b35', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
               >
-                🗑 YES, ABORT REQUEST
-              </button>
+                🗑 HOLD TO ABORT REQUEST
+              </HoldToConfirmButton>
               <button onClick={() => setAbortConfirm(false)} style={{ flex: 1, padding: '12px', background: 'transparent', border: '1px solid rgba(160,200,255,0.15)', borderRadius: 8, color: 'rgba(160,200,255,0.5)', fontFamily: "'Orbitron'", fontSize: 12, cursor: 'pointer' }}>
                 KEEP ACTIVE
               </button>

@@ -1,21 +1,25 @@
 import React, { useState } from 'react';
 import { API_BASE_URL } from '../config/api';
+import FoldOtpVerification from './ui/FoldOtpVerification';
 
 export function MfaVerifyScreen({ mfaToken, defaultRole, onLoginSuccess, onCancel, ParticleCanvas }) {
   const [totpCode, setTotpCode] = useState('');
+  const [useBackupMode, setUseBackupMode] = useState(false);
+  const [otpStatus, setOtpStatus] = useState('idle'); // 'idle' | 'checking' | 'success' | 'error'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const verifyCode = async (submittedCode) => {
+    const code = String(submittedCode ?? totpCode).trim();
+    if (!code || loading) return;
     setError('');
+    setOtpStatus('checking');
     setLoading(true);
     try {
       const response = await fetch(`${API_BASE_URL}/api/auth/verify-mfa`, {
-
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mfaToken, totpCode })
+        body: JSON.stringify({ mfaToken, totpCode: code })
       });
       const data = await response.json();
       if (!response.ok) {
@@ -50,11 +54,28 @@ export function MfaVerifyScreen({ mfaToken, defaultRole, onLoginSuccess, onCance
       localStorage.removeItem('rescuelink_token');
       localStorage.removeItem('rescuelink_user');
 
-      onLoginSuccess(viewRole, data.token, data.user);
+      setOtpStatus('success');
+      setTimeout(() => {
+        onLoginSuccess(viewRole, data.token, data.user);
+      }, 950);
     } catch (err) {
+      setOtpStatus('error');
       setError(err.message || 'Invalid verification code');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    verifyCode(totpCode);
+  };
+
+  const handleCodeChange = (next) => {
+    setTotpCode(next);
+    if (otpStatus === 'error') {
+      setOtpStatus('idle');
+      setError('');
     }
   };
 
@@ -68,85 +89,94 @@ export function MfaVerifyScreen({ mfaToken, defaultRole, onLoginSuccess, onCance
     }}>
       {ParticleCanvas && <ParticleCanvas />}
       <div className="scanline" />
-      
+
       <div style={{
         position: 'absolute', inset: 0, opacity: 0.06,
         backgroundImage: 'linear-gradient(rgba(0,200,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(0,200,255,0.5) 1px, transparent 1px)',
         backgroundSize: '40px 40px',
       }} />
 
-      <div style={{
-        width: '100%', maxWidth: 400, padding: '40px 32px',
-        background: 'rgba(10,22,48,0.85)',
-        border: '1px solid rgba(0,200,255,0.3)',
-        borderRadius: 12, backdropFilter: 'blur(10px)',
-        zIndex: 1, boxShadow: '0 20px 50px rgba(0,0,0,0.5)'
-      }}>
-        <h2 style={{
-          fontFamily: "'Orbitron', sans-serif", fontSize: 24,
-          color: '#00c8ff', textAlign: 'center', marginBottom: 8,
-          textShadow: '0 0 10px rgba(0,200,255,0.4)', letterSpacing: '0.1em'
-        }}>RESCUELINK</h2>
-        <p style={{
-          textAlign: 'center', color: 'rgba(160,200,255,0.5)',
-          fontSize: 11, letterSpacing: '0.2em', marginBottom: 24,
-          fontFamily: "'Share Tech Mono'"
-        }}>TWO-FACTOR VERIFICATION</p>
-
-        {error && (
+      <div style={{ width: '100%', maxWidth: 420, zIndex: 1 }}>
+        {!useBackupMode ? (
+          <FoldOtpVerification
+            value={totpCode}
+            onChange={handleCodeChange}
+            onComplete={verifyCode}
+            status={otpStatus}
+            errorMessage={error}
+            brandName="RescueLink"
+            title="Two-Factor Verification"
+            subtitle="Enter the 6-digit code from your authenticator app"
+            verifiedTitle="Verified"
+            verifiedSubtitle="Trusted RescueLink session authenticated."
+            variant="card"
+          />
+        ) : (
           <div style={{
-            padding: 12, background: 'rgba(255,50,50,0.1)',
-            border: '1px solid rgba(255,50,50,0.4)', borderRadius: 6,
-            color: '#ff8888', marginBottom: 20, fontSize: 13,
-            textAlign: 'center', fontFamily: "'Share Tech Mono'"
-          }}>{error}</div>
+            padding: '32px 28px',
+            background: '#ffffff',
+            borderRadius: 24,
+            boxShadow: '0 24px 60px rgba(0,0,0,0.22)',
+            color: '#111827',
+          }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, textAlign: 'center' }}>Recovery Backup Code</h3>
+            <p style={{ margin: '0 0 18px', fontSize: 13, color: '#6b7280', textAlign: 'center' }}>
+              Enter one of your saved 8-character backup recovery codes
+            </p>
+            {error && (
+              <div style={{ padding: 10, borderRadius: 8, background: '#fff1f2', border: '1px solid #fecdd3', color: '#e11d48', fontSize: 12.5, marginBottom: 14, textAlign: 'center' }}>
+                {error}
+              </div>
+            )}
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <input
+                type="text"
+                value={totpCode}
+                onChange={(e) => handleCodeChange(e.target.value)}
+                placeholder="e.g. A1B2C3D4"
+                required
+                style={{
+                  padding: '12px', background: '#f3f4f6', border: '1px solid rgba(17,24,39,0.12)',
+                  borderRadius: 12, color: '#111827', fontSize: 16, textAlign: 'center', letterSpacing: 3, outline: 'none'
+                }}
+              />
+              <button
+                type="submit"
+                disabled={loading}
+                style={{
+                  padding: '13px', background: '#111827', color: '#ffffff', border: 'none',
+                  borderRadius: 12, fontWeight: 700, fontSize: 13, cursor: 'pointer'
+                }}
+              >
+                {loading ? 'Checking...' : 'Verify Recovery Code'}
+              </button>
+            </form>
+          </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label style={{ fontSize: 11, color: 'rgba(160,200,255,0.6)', letterSpacing: '0.1em', fontFamily: "'Share Tech Mono'" }}>ENTER 2FA OTP / RECOVERY CODE</label>
-            <input
-              type="text"
-              value={totpCode}
-              onChange={(e) => setTotpCode(e.target.value)}
-              placeholder="6-digit code or 8-char recovery code"
-              required
-              style={{
-                padding: '12px', background: 'rgba(5,15,40,0.6)',
-                border: '1px solid rgba(0,200,255,0.2)', borderRadius: 6,
-                color: '#fff', fontSize: 14, fontFamily: 'inherit', outline: 'none',
-                textAlign: 'center', letterSpacing: '2px'
-              }}
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={loading}
-            style={{
-              padding: '14px', background: 'linear-gradient(135deg, #00ff8822, #00ff8844)',
-              border: '1px solid #00ff88', borderRadius: 6,
-              color: '#00ff88', fontFamily: "'Orbitron'", fontSize: 13,
-              fontWeight: 700, letterSpacing: '0.15em', cursor: 'pointer',
-              marginTop: 10
-            }}
-          >
-            {loading ? 'VERIFYING...' : 'VERIFY CODE →'}
-          </button>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, padding: '0 6px' }}>
           <button
             type="button"
             onClick={onCancel}
             style={{
-              padding: '10px', background: 'rgba(255,255,255,0.05)',
-              border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6,
-              color: 'rgba(160,200,255,0.7)', fontFamily: "'Orbitron'", fontSize: 11,
-              fontWeight: 700, letterSpacing: '0.1em', cursor: 'pointer'
+              background: 'none', border: 'none', color: 'rgba(160,200,255,0.75)',
+              fontSize: 12, cursor: 'pointer', textDecoration: 'underline'
             }}
           >
-            ← BACK TO PASSWORD LOGIN
+            ← Back to password login
           </button>
-        </form>
+          <button
+            type="button"
+            onClick={() => { setUseBackupMode(!useBackupMode); setTotpCode(''); setOtpStatus('idle'); setError(''); }}
+            style={{
+              background: 'none', border: 'none', color: '#00c8ff',
+              fontSize: 12, cursor: 'pointer', textDecoration: 'underline'
+            }}
+          >
+            {useBackupMode ? 'Use 6-digit authenticator OTP' : 'Use 8-char backup code'}
+          </button>
+        </div>
       </div>
     </div>
   );
 }
-
