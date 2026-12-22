@@ -78,13 +78,14 @@ graph TD
 - 🌐 **Multilingual SOS, Patient Portal, CPR Guide & Voice Input (`en` / `hi` / `mr`)**: Localized English, Hindi, and Marathi patient workflows across web (`react-i18next`) and mobile (`i18next` + `LanguageSwitcher`), including Web Speech API SOS voice notes (`en-IN`, `hi-IN`, `mr-IN`). *(Marathi/Hindi translations carry `[needs native review]` pending native clinical review.)*
 - 📲 **Expo SDK 57 Mobile Release & Honest `GPSProvider` Telemetry**: Clean TypeScript build (`npx tsc --noEmit`), EAS `preview` Android APK profile ([`RescueLinkMobile/eas.json`](RescueLinkMobile/eas.json)), and background geolocation with explicit permission UX and `LIVE` / `STALE` / `UNAVAILABLE` states (zero coordinate fabrication).
 - 🛡️ **Strict Production Mode & CSP Hardening**: JWT verification on all socket registration handlers (`register-ambulance`, `register-hospital`, `register-admin`, `register-user`), strict `APP_MODE=pilot|production` gating returning `503 UNAVAILABLE` for unconfigured Razorpay/Daily.co/ABDM/WhatsApp providers, and hardened `nginx.conf` Content Security Policy.
+- ✨ **Apple-Style GSAP Folding OTP & UI Physics Micro-Interactions**: Minimal monochrome split-capsule 6-digit OTP verification ([`FoldOtpVerification.js`](frontend/src/components/ui/FoldOtpVerification.js)) featuring spring-checking torsion, fold-at-dash green checkmark morph, and red `!` seam-split error state across 2FA login/setup, password recovery, and ABDM consent, complemented by 10 reusable GSAP physics primitives ([`MotionPrimitives.js`](frontend/src/components/ui/MotionPrimitives.js): `ToggleSquash`, `HoldToConfirmButton`, `MagneticButton`, `TabPillGlide`, `SkeletonHandoff`, `ButtonToProgress`, `OriginAwareMenu`, `SearchExpand`, `VelocityTiltCard`, `LiquidHeart`).
 
 ---
 
 ## 3. Tech Stack
 
 - **Backend**: Node.js, Express, Socket.io, Sequelize ORM, PostgreSQL / SQLite, Gzip Compression, Swagger / OpenAPI 3.0.3, `prom-client`, `@sentry/node`.
-- **Frontend**: React.js, `react-i18next`, Leaflet, Three.js (`3D Road Corridor Twin`), Mapbox GL, Recharts, Custom Glassmorphism UI System, Playwright (E2E).
+- **Frontend**: React.js, GSAP (`FoldOtpVerification` & `MotionPrimitives`), `react-i18next`, Leaflet, Three.js (`3D Road Corridor Twin`), Mapbox GL, Recharts, Custom Glassmorphism UI System, Playwright (E2E).
 - **Mobile**: React Native, Expo SDK 57, EAS Build, `i18next`, `expo-location` & `expo-task-manager`.
 - **Database**: PostgreSQL (system of record), SQLite (automatic local/CI fallback), Redis (session & token blacklists).
 - **Security**: AES-256-GCM application-layer encryption, TOTP Multi-factor authentication, DPDP Act 2023 dynamic consent control, Gitleaks secret scanning.
