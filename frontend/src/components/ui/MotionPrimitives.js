@@ -53,6 +53,7 @@ export function ToggleSquash({
       role="switch"
       aria-checked={checked}
       aria-label={ariaLabel || label}
+      className="rl-custom-ui rl-toggle-squash"
       onClick={() => onChange && onChange(!checked)}
       style={{
         display: 'inline-flex',
@@ -284,6 +285,7 @@ export function TabPillGlide({
   return (
     <div
       ref={wrapRef}
+      className="rl-custom-ui rl-tab-pill-glide"
       style={{
         position: 'relative',
         display: 'flex',
@@ -291,8 +293,8 @@ export function TabPillGlide({
         alignItems: 'center',
         padding: 4,
         borderRadius: 10,
-        background: 'rgba(0,0,0,0.22)',
-        border: '1px solid rgba(0,200,255,0.14)',
+        background: 'var(--theme-card-bg, rgba(0,0,0,0.22))',
+        border: '1px solid var(--theme-border, rgba(0,200,255,0.14))',
         ...containerStyle,
       }}
     >
@@ -305,8 +307,8 @@ export function TabPillGlide({
           bottom: 4,
           left: 0,
           borderRadius: 7,
-          background: pillColor,
-          border: pillBorder,
+          background: 'rgba(var(--theme-accent-rgb, 0, 200, 255), 0.16)',
+          border: '1px solid rgba(var(--theme-accent-rgb, 0, 200, 255), 0.45)',
           pointerEvents: 'none',
           zIndex: 0,
         }}
@@ -318,6 +320,7 @@ export function TabPillGlide({
             key={tab.id}
             ref={(el) => { btnRefs.current[tab.id] = el; }}
             type="button"
+            className="rl-custom-ui"
             onClick={() => onSelect && onSelect(tab.id)}
             style={{
               position: 'relative',
@@ -325,7 +328,7 @@ export function TabPillGlide({
               background: 'transparent',
               border: 'none',
               padding: '8px 13px',
-              color: isActive ? activeColor : inactiveColor,
+              color: isActive ? 'var(--theme-accent, ' + activeColor + ')' : 'var(--theme-text-secondary, ' + inactiveColor + ')',
               fontFamily: "'Orbitron', sans-serif",
               fontSize: 10.5,
               fontWeight: isActive ? 700 : 500,
@@ -536,28 +539,31 @@ export function SearchExpand({
   return (
     <div
       ref={wrapRef}
+      className="rl-custom-ui rl-search-expand"
       style={{
         display: 'inline-flex',
         alignItems: 'center',
         width: expanded ? expandedWidth : 38,
-        height: 34,
+        height: 36,
         borderRadius: 999,
-        background: 'rgba(0,200,255,0.08)',
-        border: '1px solid rgba(0,200,255,0.32)',
+        background: 'var(--theme-card-bg, rgba(0,200,255,0.08))',
+        border: '1px solid var(--theme-border, rgba(0,200,255,0.32))',
+        color: 'var(--theme-text-primary, #e0eaff)',
         overflow: 'hidden',
-        padding: '0 8px',
+        padding: '0 10px',
         boxSizing: 'border-box',
         gap: 6,
       }}
     >
       <button
         type="button"
+        className="rl-custom-ui"
         aria-label={ariaLabel}
         onClick={() => setExpanded((prev) => !prev)}
         style={{
           background: 'none',
           border: 'none',
-          color: '#00c8ff',
+          color: 'var(--theme-accent, #00c8ff)',
           cursor: 'pointer',
           padding: 0,
           fontSize: 13,
@@ -571,6 +577,7 @@ export function SearchExpand({
         <input
           ref={inputRef}
           type="text"
+          className="rl-custom-ui"
           value={value}
           onChange={(e) => onChange && onChange(e.target.value)}
           onKeyDown={(e) => {
@@ -581,17 +588,19 @@ export function SearchExpand({
           style={{
             border: 'none',
             background: 'transparent',
-            color: 'inherit',
+            color: 'var(--theme-text-primary, inherit)',
             fontSize: 12,
             outline: 'none',
             width: '100%',
             minWidth: 0,
+            padding: 0,
           }}
         />
       )}
       {expanded && value && (
         <button
           type="button"
+          className="rl-custom-ui"
           onClick={() => onChange && onChange('')}
           aria-label="Clear search"
           style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 12, padding: 0 }}

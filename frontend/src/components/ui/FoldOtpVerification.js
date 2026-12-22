@@ -326,6 +326,7 @@ export default function FoldOtpVerification({
 
   return (
     <div
+      className="rl-custom-ui rl-fold-otp-card"
       style={{
         background: cardSurface ? '#ffffff' : 'rgba(255,255,255,0.97)',
         color: '#111827',
