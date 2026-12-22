@@ -14,6 +14,11 @@ import DroneDispatchPanel from './DroneDispatchPanel';
 import { API_BASE_URL } from '../config/api';
 import { COUNTRY_STANDARDS, detectDefaultCountryCode, getCountryStandard, setSelectedCountryCode } from '../config/globalStandards';
 import FoldOtpVerification from './ui/FoldOtpVerification';
+import {
+  OriginAwareMenu,
+  HoldToConfirmButton,
+  LiquidHeart,
+} from './ui/MotionPrimitives';
 
 
 const isValidLatLng = (loc) => {
@@ -1424,9 +1429,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           {mobileMenuOpen ? '✕' : '☰'}
         </button>
 
-        {/* Quick Menu Dropdown Panel */}
-        {mobileMenuOpen && (
-          <div className="ud-mobile-dropdown">
+        {/* Quick Menu Dropdown Panel (07. Origin-Aware Menu) */}
+        <OriginAwareMenu open={mobileMenuOpen} origin="top right" className="ud-mobile-dropdown">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 8, borderBottom: '1px solid rgba(0,200,255,0.18)' }}>
               <div style={{ width: 8, height: 8, borderRadius: '50%', background: socket?.connected ? '#00ff88' : '#ff4444', boxShadow: socket?.connected ? '0 0 8px #00ff88' : '0 0 6px #ff4444' }} />
               <span style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'" }}>GATEWAY: {socket?.connected ? 'ACTIVE' : 'OFFLINE'}</span>
@@ -1457,8 +1461,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
             <button type="button" className="ud-dropdown-action-btn" onClick={() => { routeTo('account-settings'); setMobileMenuOpen(false); }}>
               ⚙️ ACCOUNT SETTINGS &amp; 2FA
             </button>
-          </div>
-        )}
+        </OriginAwareMenu>
       </div>
 
       <div className="main-content-layout" style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
@@ -1662,7 +1665,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
           <div className="feature-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 16 }}>
             {[
               { icon: '🧠', label: t('nav.aiCopilot'), sublabel: t('nav.analyzeSymptoms'), color: '#00c8ff', action: () => routeTo('ai-copilot') },
-              { icon: '❤️', label: t('sos.mobileCprGuide'), sublabel: t('nav.lifeSavingMode'), color: '#ff4444', action: () => routeTo('cpr') },
+              { icon: <LiquidHeart bpm={110} fillPercent={84} size={22} color="#ff3b5c" />, label: t('sos.mobileCprGuide'), sublabel: t('nav.lifeSavingMode'), color: '#ff4444', action: () => routeTo('cpr') },
               { icon: '🩸', label: t('nav.bloodNet'), sublabel: t('nav.findBloodBanks'), color: '#ff4444', action: () => routeTo('blood-network') },
               { icon: '🚑', label: 'MARKETPLACE', sublabel: 'Book ambulance', color: '#ffb800', action: () => routeTo('marketplace') },
               { icon: '🧍', label: t('portal.tabs.overview'), sublabel: 'My Medical File', color: '#00c8ff', action: () => routeTo('health-portal') },
@@ -2992,8 +2995,8 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
               Only cancel if you no longer require emergency assistance.
             </div>
             <div style={{ display: 'flex', gap: 12 }}>
-              <button
-                onClick={() => {
+              <HoldToConfirmButton
+                onConfirm={() => {
                   setAbortConfirm(false);
                   if (currentReqId && socket) socket.emit('cancel-request', { reqId: currentReqId });
                   setRequestStatus('idle'); setCurrentReqId(null); setAssignedAmbulanceId(null);
@@ -3002,10 +3005,13 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
                   localStorage.removeItem('user_currentReqId');
                   setPatientData({ name: '', age: '', bloodGroup: 'O+', condition: '', isVerified: false });
                 }}
+                holdHint="HOLD TO ABORT..."
+                holdDurationMs={900}
+                color="#ff6b35"
                 style={{ flex: 1, padding: '12px', background: 'rgba(255,107,53,0.15)', border: '1px solid rgba(255,107,53,0.5)', borderRadius: 8, color: '#ff6b35', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
               >
-                🗑 YES, ABORT REQUEST
-              </button>
+                🗑 HOLD TO ABORT REQUEST
+              </HoldToConfirmButton>
               <button onClick={() => setAbortConfirm(false)} style={{ flex: 1, padding: '12px', background: 'transparent', border: '1px solid rgba(160,200,255,0.15)', borderRadius: 8, color: 'rgba(160,200,255,0.5)', fontFamily: "'Orbitron'", fontSize: 12, cursor: 'pointer' }}>
                 KEEP ACTIVE
               </button>

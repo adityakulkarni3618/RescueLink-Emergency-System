@@ -14,6 +14,12 @@ import axios from 'axios';
 import PatientPortal from './components/PatientPortal';
 import { MfaVerifyScreen } from './components/MfaVerifyScreen';
 import FoldOtpVerification from './components/ui/FoldOtpVerification';
+import {
+  VelocityTiltCard,
+  MagneticButton,
+  TabPillGlide,
+  ButtonToProgress,
+} from './components/ui/MotionPrimitives';
 import CorridorPanel from './components/CorridorPanel';
 import SimulationDashboard from './components/SimulationDashboard';
 
@@ -1175,10 +1181,11 @@ function RoleSelector({ onSelect }) {
             glow: 'rgba(255,184,0,0.25)',
           },
         ].map(({ role, emoji, title, subtitle, desc, color, glow }) => (
-          <div
+          <VelocityTiltCard
             key={role}
             className="role-card"
             onClick={() => onSelect(role)}
+            maxTilt={7}
             style={{
               width: 280, padding: '32px 28px',
               background: 'rgba(10,22,48,0.8)',
@@ -1211,18 +1218,22 @@ function RoleSelector({ onSelect }) {
                 {desc}
               </div>
 
-              <button style={{
-                width: '100%', marginTop: 24, padding: '12px',
-                background: `linear-gradient(135deg, ${color}22, ${color}44)`,
-                border: `1px solid ${color}66`,
-                borderRadius: 6, color, fontFamily: "'Orbitron'",
-                fontSize: 12, fontWeight: 700, letterSpacing: '0.15em',
-                cursor: 'pointer', transition: 'all 0.2s',
-              }}>
+              <MagneticButton
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onSelect(role); }}
+                style={{
+                  width: '100%', marginTop: 24, padding: '12px',
+                  background: `linear-gradient(135deg, ${color}22, ${color}44)`,
+                  border: `1px solid ${color}66`,
+                  borderRadius: 6, color, fontFamily: "'Orbitron'",
+                  fontSize: 12, fontWeight: 700, letterSpacing: '0.15em',
+                  cursor: 'pointer', transition: 'all 0.2s',
+                }}
+              >
                 ENTER SYSTEM →
-              </button>
+              </MagneticButton>
             </div>
-          </div>
+          </VelocityTiltCard>
         ))}
       </div>
 
@@ -2252,10 +2263,16 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
           <>
             {/* Login / Register Toggle Tabs */}
             {defaultRole && defaultRole !== 'admin' && defaultRole !== 'family' && (
-              <div style={{ display: 'flex', background: 'rgba(0,200,255,0.05)', borderRadius: 6, padding: 3, marginBottom: 20, border: '1px solid rgba(0,200,255,0.1)' }}>
-                <button type="button" onClick={() => setIsRegister(false)} style={{ flex: 1, padding: '8px 0', border: 'none', background: !isRegister ? 'rgba(0,200,255,0.15)' : 'none', color: !isRegister ? '#00c8ff' : 'rgba(160,200,255,0.6)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer', borderRadius: 4 }}>{t('auth.login')}</button>
-                <button type="button" onClick={() => setIsRegister(true)} style={{ flex: 1, padding: '8px 0', border: 'none', background: isRegister ? 'rgba(0,200,255,0.15)' : 'none', color: isRegister ? '#00c8ff' : 'rgba(160,200,255,0.6)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer', borderRadius: 4 }}>{t('auth.registerNew')}</button>
-              </div>
+              <TabPillGlide
+                tabs={[
+                  { id: 'login', label: t('auth.login') },
+                  { id: 'register', label: t('auth.registerNew') }
+                ]}
+                activeId={isRegister ? 'register' : 'login'}
+                onSelect={(tabId) => setIsRegister(tabId === 'register')}
+                containerStyle={{ marginBottom: 20, width: '100%' }}
+                tabStyle={{ flex: 1, fontSize: 11, padding: '8px 0' }}
+              />
             )}
 
             {!isRegister ? (
@@ -2317,9 +2334,16 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                     </span>
                   </div>
                 </div>
-                <button type="submit" disabled={loading} className="rl-btn-primary" style={{ width: '100%', marginTop: 8 }}>
-                  {loading ? t('auth.authenticating') : t('auth.accessSystem')}
-                </button>
+                <ButtonToProgress
+                  type="submit"
+                  status={loading ? 'loading' : error ? 'error' : 'idle'}
+                  idleLabel={t('auth.accessSystem')}
+                  loadingLabel={t('auth.authenticating')}
+                  errorLabel={t('auth.accessSystem')}
+                  disabled={loading}
+                  className="rl-btn-primary"
+                  style={{ width: '100%', marginTop: 8 }}
+                />
                 {defaultRole === 'user' && (
                   <button type="button" disabled={guestLoading} onClick={triggerGuestEmergencySOS} style={{ width: '100%', marginTop: 8, padding: '12px', background: 'linear-gradient(135deg, #ff3333, #aa0000)', border: '1px solid #ff4444', color: '#fff', borderRadius: 6, fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', cursor: guestLoading ? 'wait' : 'pointer', boxShadow: '0 0 15px rgba(255,0,0,0.3)', letterSpacing: '0.05em' }}>
                     {guestLoading ? '⏳ STARTING EMERGENCY DISPATCH...' : `🚨 ${t('sos.guestEmergencyDispatch')}`}
