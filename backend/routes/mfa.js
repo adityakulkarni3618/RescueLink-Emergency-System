@@ -143,10 +143,12 @@ router.post('/disable', verifyToken(), async (req, res) => {
   }
 
   try {
-    const { User, Ambulance } = require('../utils/db');
+    const { User, Ambulance, Hospital } = require('../utils/db');
     let entity = null;
     if (req.user.isAmbulance) {
       entity = await Ambulance.findByPk(req.user.id);
+    } else if (req.user.isHospital) {
+      entity = await Hospital.findByPk(req.user.id);
     } else {
       entity = await User.findByPk(req.user.id);
     }
@@ -162,17 +164,19 @@ router.post('/disable', verifyToken(), async (req, res) => {
 
     // Disable MFA
     entity.totp_secret = null;
-    entity.backup_codes = [];
+    if ('backup_codes' in entity || (!req.user.isAmbulance && !req.user.isHospital)) {
+      entity.backup_codes = [];
+    }
     await entity.save();
 
     // Audit log
     await AuditLog.create({
-      user_id: req.user.isAmbulance ? null : entity.id,
+      user_id: (req.user.isAmbulance || req.user.isHospital) ? null : entity.id,
       action: 'MFA_DISABLED',
-      resource: req.user.isAmbulance ? 'Ambulance' : 'User',
+      resource: req.user.isAmbulance ? 'Ambulance' : req.user.isHospital ? 'Hospital' : 'User',
       resource_id: entity.id,
       ip_address: req.ip || req.connection.remoteAddress,
-      details: { email: req.user.isAmbulance ? entity.vehicleNo : entity.email }
+      details: { email: req.user.isAmbulance ? entity.vehicleNo : (entity.email || entity.name) }
     });
 
     return res.json({ message: 'Two-factor authentication disabled successfully.' });
