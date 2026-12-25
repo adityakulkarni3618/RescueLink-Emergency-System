@@ -44,8 +44,8 @@ export default function SimulationDashboard() {
   return (
     <div style={{
       position: 'fixed',
-      bottom: 20,
-      right: 20,
+      bottom: 86,
+      right: 25,
       zIndex: 999999,
       fontFamily: "'Rajdhani', sans-serif",
     }}>

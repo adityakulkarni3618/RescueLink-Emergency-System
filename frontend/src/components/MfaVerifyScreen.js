@@ -112,14 +112,14 @@ export function MfaVerifyScreen({ mfaToken, defaultRole, onLoginSuccess, onCance
             variant="card"
           />
         ) : (
-          <div style={{
+          <div className="rl-custom-ui" style={{
             padding: '32px 28px',
             background: '#ffffff',
             borderRadius: 24,
             boxShadow: '0 24px 60px rgba(0,0,0,0.22)',
             color: '#111827',
           }}>
-            <h3 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, textAlign: 'center' }}>Recovery Backup Code</h3>
+            <h3 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 700, textAlign: 'center', color: '#09090b' }}>Recovery Backup Code</h3>
             <p style={{ margin: '0 0 18px', fontSize: 13, color: '#6b7280', textAlign: 'center' }}>
               Enter one of your saved 8-character backup recovery codes
             </p>
@@ -128,13 +128,14 @@ export function MfaVerifyScreen({ mfaToken, defaultRole, onLoginSuccess, onCance
                 {error}
               </div>
             )}
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <form onSubmit={handleSubmit} className="rl-custom-ui" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <input
                 type="text"
                 value={totpCode}
                 onChange={(e) => handleCodeChange(e.target.value)}
                 placeholder="e.g. A1B2C3D4"
                 required
+                className="rl-custom-ui"
                 style={{
                   padding: '12px', background: '#f3f4f6', border: '1px solid rgba(17,24,39,0.12)',
                   borderRadius: 12, color: '#111827', fontSize: 16, textAlign: 'center', letterSpacing: 3, outline: 'none'
@@ -143,6 +144,7 @@ export function MfaVerifyScreen({ mfaToken, defaultRole, onLoginSuccess, onCance
               <button
                 type="submit"
                 disabled={loading}
+                className="rl-custom-ui"
                 style={{
                   padding: '13px', background: '#111827', color: '#ffffff', border: 'none',
                   borderRadius: 12, fontWeight: 700, fontSize: 13, cursor: 'pointer'
@@ -157,9 +159,10 @@ export function MfaVerifyScreen({ mfaToken, defaultRole, onLoginSuccess, onCance
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, padding: '0 6px' }}>
           <button
             type="button"
+            className="rl-link-btn"
             onClick={onCancel}
             style={{
-              background: 'none', border: 'none', color: 'rgba(160,200,255,0.75)',
+              background: 'none', border: 'none',
               fontSize: 12, cursor: 'pointer', textDecoration: 'underline'
             }}
           >
@@ -167,9 +170,10 @@ export function MfaVerifyScreen({ mfaToken, defaultRole, onLoginSuccess, onCance
           </button>
           <button
             type="button"
+            className="rl-link-btn"
             onClick={() => { setUseBackupMode(!useBackupMode); setTotpCode(''); setOtpStatus('idle'); setError(''); }}
             style={{
-              background: 'none', border: 'none', color: '#00c8ff',
+              background: 'none', border: 'none',
               fontSize: 12, cursor: 'pointer', textDecoration: 'underline'
             }}
           >

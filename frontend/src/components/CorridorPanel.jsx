@@ -547,6 +547,24 @@ export default function CorridorPanel({
       </div>
 
       {/* HEADER CONTROLS */}
+      <style>{`
+        .dark-map-tiles {
+          filter: brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) !important;
+        }
+        body[data-theme^='light'] .dark-map-tiles,
+        .light-map-tiles {
+          filter: none !important;
+        }
+        body[data-theme^='light'] .rl-corridor-aside,
+        body[data-theme^='light'] .rl-corridor-footer {
+          background: #ffffff !important;
+          color: #0f172a !important;
+          border-color: #e2e8f0 !important;
+        }
+        body[data-theme^='light'] .rl-corridor-main {
+          background: #e2e8f0 !important;
+        }
+      `}</style>
       <div style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         padding: '12px 20px', borderBottom: '1px solid rgba(0, 200, 255, 0.2)',
@@ -672,7 +690,7 @@ export default function CorridorPanel({
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         
         {/* LEFT COLUMN: JUNCTION CARDS & SEQUENCE */}
-        <aside style={{
+        <aside className="rl-corridor-aside" style={{
           width: mode === 'driver' ? '50%' : 320, background: 'rgba(6, 12, 28, 0.96)',
           borderRight: '1px solid rgba(0, 200, 255, 0.15)', display: 'flex', flexDirection: 'column',
           padding: 16, overflowY: 'auto'
@@ -775,13 +793,13 @@ export default function CorridorPanel({
 
         {/* MIDDLE MAP (HIDDEN IN DRIVER MODE) */}
         {mode !== 'driver' && (
-          <main style={{ flex: 1, position: 'relative', background: '#090d1a' }}>
+          <main className="rl-corridor-main" style={{ flex: 1, position: 'relative', background: '#090d1a' }}>
             <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
           </main>
         )}
 
         {/* RIGHT COLUMN: TELEMETRY & NEXT JUNCTION SPOTLIGHT */}
-        <aside style={{
+        <aside className="rl-corridor-aside" style={{
           width: mode === 'driver' ? '50%' : 300, background: 'rgba(6, 12, 28, 0.96)',
           borderLeft: '1px solid rgba(0, 200, 255, 0.15)', display: 'flex', flexDirection: 'column',
           padding: 16, overflowY: 'auto'
@@ -865,7 +883,7 @@ export default function CorridorPanel({
       </div>
 
       {/* TIMELINE / SYSTEM LOG TAIL */}
-      <footer style={{
+      <footer className="rl-corridor-footer" style={{
         height: 115, background: '#02050f', borderTop: '1px solid rgba(0, 200, 255, 0.2)',
         display: 'flex', flexDirection: 'column', padding: 10, boxSizing: 'border-box'
       }}>

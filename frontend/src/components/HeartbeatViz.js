@@ -70,7 +70,7 @@ export default function HeartbeatViz({ bpm = 80, isCritical = false, width = 120
   }, [bpm, isCritical, width, height]);
   
   return (
-    <div style={{ position: 'relative', width, height, overflow: 'hidden', borderRadius: 4, border: `1px solid ${isCritical ? 'rgba(255,51,51,0.3)' : 'rgba(0,255,136,0.2)'}`, background: 'rgba(5,10,25,0.8)' }}>
+    <div className="rl-custom-ui" style={{ position: 'relative', width, height, overflow: 'hidden', borderRadius: 4, border: `1px solid ${isCritical ? 'rgba(255,51,51,0.3)' : 'rgba(0,255,136,0.2)'}`, background: 'rgba(5,10,25,0.92)' }}>
       <canvas ref={canvasRef} width={width} height={height} style={{ display: 'block' }} />
       <div style={{ position: 'absolute', top: 4, right: 6, fontFamily: "'Share Tech Mono'", fontSize: 10, color: isCritical ? '#ff4444' : '#00ff88' }}>
         {bpm} BPM

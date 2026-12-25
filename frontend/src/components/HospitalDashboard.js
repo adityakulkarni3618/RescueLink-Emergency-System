@@ -1872,14 +1872,11 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
           if (data && data.lat && data.lng && !isNaN(parseFloat(data.lat)) && !isNaN(parseFloat(data.lng))) {
             const trueLat = parseFloat(data.lat);
             const trueLng = parseFloat(data.lng);
-            setHospitalGps({ lat: trueLat, lng: trueLng });
-            setAuthHospital(prev => ({
-              ...prev,
-              lat: trueLat,
-              lng: trueLng,
-              name: data.name || prev?.name,
-              city: data.city || prev?.city
-            }));
+            setHospitalGps(prev => (prev?.lat === trueLat && prev?.lng === trueLng ? prev : { lat: trueLat, lng: trueLng }));
+            setAuthHospital(prev => {
+              if (prev?.lat === trueLat && prev?.lng === trueLng && prev?.name === (data.name || prev?.name) && prev?.city === (data.city || prev?.city)) return prev;
+              return { ...prev, lat: trueLat, lng: trueLng, name: data.name || prev?.name, city: data.city || prev?.city };
+            });
           }
         }
       } catch (err) {
@@ -1904,7 +1901,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
   });
   const [bloodInvSaving, setBloodInvSaving] = useState(false);
 
-  const resolvedHospId = authHospital?.id || authHospital?.hospitalId;
+  const resolvedHospId = authHospital?.hospitalId || authHospital?.hospital_id || activeHospitalId || authHospital?.id;
   useEffect(() => {
     if (!resolvedHospId || !isAuthenticated) return;
     const token = sessionStorage.getItem('rescuelink_token');
@@ -1952,7 +1949,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
     const parsedLat = parseFloat(rawLat);
     const parsedLng = parseFloat(rawLng);
     if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng) && !(parsedLat === 0 && parsedLng === 0)) {
-      setHospitalGps({ lat: parsedLat, lng: parsedLng });
+      setHospitalGps(prev => (prev?.lat === parsedLat && prev?.lng === parsedLng ? prev : { lat: parsedLat, lng: parsedLng }));
     }
   }, [authHospital?.lat, authHospital?.latitude, authHospital?.lng, authHospital?.longitude]);
 
@@ -2080,7 +2077,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
         .then(data => { if (Array.isArray(data)) setDoctorsList(data); })
         .catch(err => console.error('Failed to fetch doctors:', err));
     }
-  }, [authHospital, activeHospitalId, isAuthenticated]);
+  }, [authHospital?.hospitalId, activeHospitalId, isAuthenticated]);
 
   const [connectedRoles, setConnectedRoles] = useState({ ambulance: 0, hospital: 0 });
   const [pendingResumeMission, setPendingResumeMission] = useState(null);
@@ -2368,7 +2365,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
       // RESTORE AUTH STATE
       if (data.hospitalId) {
         console.log(`[RECOVERY] Restoring hospital auth: ${data.hospitalId}`);
-        setAuthHospital(prev => ({ ...(prev || {}), hospitalId: data.hospitalId }));
+        setAuthHospital(prev => (prev?.hospitalId === data.hospitalId ? prev : { ...(prev || {}), hospitalId: data.hospitalId }));
         setActiveHospitalId(String(data.hospitalId).toLowerCase());
       }
 
@@ -2433,8 +2430,8 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
   const onNote = (n) => setIncidentNotes(prev => [n, ...prev].slice(0, 10));
   const onRoles = (roles) => setConnectedRoles(roles);
   const onAiAlert = (data) => {
-    setAishowAlert(data);
-    setTimeout(() => setAishowAlert(null), 10000);
+    setAiAlert(data);
+    setTimeout(() => setAiAlert(null), 10000);
   };
 
   const onHistory = (msgs) => setMessages(msgs);
@@ -2863,7 +2860,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
         token
       });
     }
-  }, [socket, connected, hospitalGps, authHospital, isAuthenticated]);
+  }, [socket, connected, hospitalGps?.lat, hospitalGps?.lng, authHospital?.hospitalId, authHospital?.name, authHospital?.lat, authHospital?.lng, isAuthenticated]);
 
   const dismissAlert = () => {
     setIsCritical(false);
@@ -4121,7 +4118,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
                       </div>
                     </div>
                   </div>
-                  <button onClick={() => setAishowAlert(null)} style={{
+                  <button onClick={() => setAiAlert(null)} style={{
                     padding: '6px 16px', background: 'rgba(255,180,0,0.1)',
                     border: '1px solid rgba(255,180,0,0.3)', borderRadius: 4,
                     color: '#ffb800', fontFamily: "'Orbitron'", fontSize: 10, cursor: 'pointer',
@@ -4602,7 +4599,7 @@ export default function HospitalDashboard({ socket, connected, onLogout, onSwitc
                           'Do NOT give morphine – allergy',
                           'ETA: prepare trauma bay 2',
                         ].map(d => (
-                          <button key={d} onClick={() => socket?.emit('chat-message', { text: d, from: 'hospital', fromLabel: '🏥 Dr. Command' })}
+                          <button key={d} onClick={() => socket?.emit('chat-message', { reqId: activeMissionId, text: d, from: 'hospital', fromLabel: '🏥 Dr. Command' })}
                             style={{
                               padding: '6px 10px', textAlign: 'left',
                               background: 'rgba(0,200,255,0.06)', border: '1px solid rgba(0,200,255,0.15)',
@@ -5262,8 +5259,12 @@ function HospitalProfileSettings({ authHospital, setAuthHospital, setHospitalGps
   const [pwLoading, setPwLoading] = React.useState(false);
   const [mfaStatus, setMfaStatus] = React.useState(null);
   const [mfaQR, setMfaQR] = React.useState(null);
+  const [mfaTempSecret, setMfaTempSecret] = React.useState('');
+  const [mfaVerifyCode, setMfaVerifyCode] = React.useState('');
   const [mfaLoading, setMfaLoading] = React.useState(false);
   const [disable2FAConfirmHosp, setDisable2FAConfirmHosp] = React.useState(false);
+  const [disablePw, setDisablePw] = React.useState('');
+  const [disableCode, setDisableCode] = React.useState('');
   const [notifPrefs, setNotifPrefs] = React.useState({ emailAlerts: true, smsAlerts: false, criticalOnly: false });
   const [saveStatus, setSaveStatus] = React.useState(null);
 
@@ -5304,8 +5305,11 @@ function HospitalProfileSettings({ authHospital, setAuthHospital, setHospitalGps
           if (data.lat && data.lng && !isNaN(parseFloat(data.lat)) && !isNaN(parseFloat(data.lng))) {
             const fetchedLat = parseFloat(data.lat);
             const fetchedLng = parseFloat(data.lng);
-            setHospitalGps({ lat: fetchedLat, lng: fetchedLng });
-            setAuthHospital(prev => ({ ...prev, lat: fetchedLat, lng: fetchedLng, name: data.name || prev?.name }));
+            setHospitalGps(prev => (prev?.lat === fetchedLat && prev?.lng === fetchedLng ? prev : { lat: fetchedLat, lng: fetchedLng }));
+            setAuthHospital(prev => {
+              if (prev?.lat === fetchedLat && prev?.lng === fetchedLng && prev?.name === (data.name || prev?.name)) return prev;
+              return { ...prev, lat: fetchedLat, lng: fetchedLng, name: data.name || prev?.name };
+            });
           }
           setProfileForm({
             name: data.name || '',
@@ -5383,23 +5387,63 @@ function HospitalProfileSettings({ authHospital, setAuthHospital, setHospitalGps
 
   const handleSetup2FA = async () => {
     setMfaLoading(true);
+    setMfaStatus(null);
     try {
       const res = await fetch('/api/mfa/setup', { method: 'POST', headers: hdrs });
       const d = await res.json();
-      if (res.ok) setMfaQR(d.qrCode);
-      else setMfaStatus({ ok: false, msg: d.error || 'Setup failed' });
+      if (res.ok) {
+        setMfaQR(d.qrCode);
+        setMfaTempSecret(d.tempSecret || '');
+        setMfaVerifyCode('');
+      } else setMfaStatus({ ok: false, msg: d.error || 'Setup failed' });
+    } catch (err) { setMfaStatus({ ok: false, msg: 'Connection error' }); }
+    setMfaLoading(false);
+  };
+
+  const handleEnable2FA = async () => {
+    if (!mfaVerifyCode.trim() || !mfaTempSecret) {
+      setMfaStatus({ ok: false, msg: 'Enter the 6-digit authenticator code first' });
+      return;
+    }
+    setMfaLoading(true);
+    try {
+      const res = await fetch('/api/mfa/enable', {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ code: mfaVerifyCode.trim(), tempSecret: mfaTempSecret })
+      });
+      const d = await res.json();
+      setMfaStatus({ ok: res.ok, msg: d.message || d.error });
+      if (res.ok) {
+        setMfaQR(null);
+        setMfaTempSecret('');
+        setMfaVerifyCode('');
+      }
     } catch (err) { setMfaStatus({ ok: false, msg: 'Connection error' }); }
     setMfaLoading(false);
   };
 
   const handleDisable2FA = async () => {
+    if (!disablePw || !disableCode.trim()) {
+      setMfaStatus({ ok: false, msg: 'Current password and 6-digit 2FA code are required' });
+      return;
+    }
     setDisable2FAConfirmHosp(false);
     setMfaLoading(true);
     try {
-      const res = await fetch('/api/mfa/disable', { method: 'POST', headers: hdrs });
+      const res = await fetch('/api/mfa/disable', {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ password: disablePw, code: disableCode.trim() })
+      });
       const d = await res.json();
       setMfaStatus({ ok: res.ok, msg: d.message || d.error });
-      setMfaQR(null);
+      if (res.ok) {
+        setMfaQR(null);
+        setMfaTempSecret('');
+        setDisablePw('');
+        setDisableCode('');
+      }
     } catch (err) { setMfaStatus({ ok: false, msg: 'Connection error' }); }
     setMfaLoading(false);
     setTimeout(() => setMfaStatus(null), 5000);
@@ -5412,12 +5456,16 @@ function HospitalProfileSettings({ authHospital, setAuthHospital, setHospitalGps
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999999, background: 'rgba(0,3,12,0.88)', backdropFilter: 'blur(14px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setDisable2FAConfirmHosp(false)}>
           <div style={{ background: 'rgba(8,18,42,0.98)', border: '1px solid rgba(255,68,68,0.4)', borderRadius: 14, padding: 30, maxWidth: 420, width: '90%', boxShadow: '0 0 40px rgba(255,68,68,0.1)' }} onClick={e => e.stopPropagation()}>
             <div style={{ fontFamily: "'Orbitron'", fontSize: 14, color: '#ff4444', fontWeight: 900, marginBottom: 8 }}>🔓 DISABLE 2FA</div>
-            <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.7)', fontFamily: "'Share Tech Mono'", marginBottom: 20, lineHeight: 1.65 }}>
-              Removing 2FA will leave your hospital account protected only by your password.<br /><br />
+            <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.7)', fontFamily: "'Share Tech Mono'", marginBottom: 16, lineHeight: 1.65 }}>
+              Confirm your current password and active 6-digit authenticator code to disable 2FA.<br />
               <strong style={{ color: '#ffb800' }}>This reduces security significantly.</strong>
             </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+              <input type="password" style={S.input} placeholder="Current Password" value={disablePw} onChange={e => setDisablePw(e.target.value)} />
+              <input type="text" style={S.input} placeholder="6-digit 2FA Code" maxLength={6} value={disableCode} onChange={e => setDisableCode(e.target.value.replace(/\D/g, ''))} />
+            </div>
             <div style={{ display: 'flex', gap: 12 }}>
-              <button onClick={handleDisable2FA} style={{ flex: 1, padding: '10px', background: 'rgba(255,40,40,0.14)', border: '1px solid rgba(255,40,40,0.5)', borderRadius: 8, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>
+              <button onClick={handleDisable2FA} disabled={mfaLoading || !disablePw || disableCode.length < 6} style={{ flex: 1, padding: '10px', background: 'rgba(255,40,40,0.14)', border: '1px solid rgba(255,40,40,0.5)', borderRadius: 8, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>
                 🔓 YES, DISABLE 2FA
               </button>
               <button onClick={() => setDisable2FAConfirmHosp(false)} style={{ flex: 1, padding: '10px', background: 'transparent', border: '1px solid rgba(160,200,255,0.15)', borderRadius: 8, color: 'rgba(160,200,255,0.5)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer' }}>
@@ -5563,7 +5611,10 @@ function HospitalProfileSettings({ authHospital, setAuthHospital, setHospitalGps
           <div style={{ marginTop: 20, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}>
             <div style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'", letterSpacing: '0.08em' }}>SCAN WITH YOUR AUTHENTICATOR APP</div>
             <img src={mfaQR} alt="2FA QR Code" style={{ width: 180, height: 180, borderRadius: 8, border: '2px solid rgba(0,255,136,0.3)', background: '#fff', padding: 4 }} />
-            <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'" }}>After scanning, enter the 6-digit code from your app at next login.</div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+              <input type="text" maxLength={6} placeholder="Enter 6-digit code" value={mfaVerifyCode} onChange={e => setMfaVerifyCode(e.target.value.replace(/\D/g, ''))} style={{ ...S.input, width: 180 }} />
+              <button onClick={handleEnable2FA} disabled={mfaLoading || mfaVerifyCode.length < 6} style={S.btn('0,255,136')}>✅ VERIFY & ACTIVATE</button>
+            </div>
           </div>
         )}
         {mfaStatus && <div style={{ ...S.statusMsg(mfaStatus.ok), marginTop: 14 }}>{mfaStatus.ok ? '✅' : '❌'} {mfaStatus.msg}</div>}

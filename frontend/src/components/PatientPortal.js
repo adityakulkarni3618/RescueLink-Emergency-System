@@ -596,191 +596,7 @@ export default function PatientPortal() {
             </form>
 
             {/* Change Password & 2FA Section */}
-            {(() => {
-              const PwSection = () => {
-                const [pwForm, setPwForm] = React.useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
-                const [pwStatus, setPwStatus] = React.useState(null);
-                const [pwLoading, setPwLoading] = React.useState(false);
-                const [mfaQR, setMfaQR] = React.useState(null);
-                const [mfaStatus, setMfaStatus] = React.useState(null);
-                const [mfaLoading, setMfaLoading] = React.useState(false);
-                const [disable2FAConfirm, setDisable2FAConfirm] = React.useState(false);
-                const [erasureReason, setErasureReason] = React.useState('');
-                const [erasureStatus, setErasureStatus] = React.useState(null);
-                const token = sessionStorage.getItem('rescuelink_token');
-                const userId = profile?.id;
-                const hdrs = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` };
-
-                const S = {
-                  card: { marginTop: 24, padding: 20, border: '1px solid rgba(0,200,255,0.15)', borderRadius: 10, background: 'rgba(0,0,0,0.2)' },
-                  label: { fontSize: 11, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", display: 'block', marginBottom: 6 },
-                  input: { padding: 10, background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,200,255,0.2)', borderRadius: 6, color: '#fff', width: '100%', boxSizing: 'border-box', fontSize: 13, outline: 'none' },
-                  btn: (color) => ({ padding: '10px 22px', background: `rgba(${color},0.14)`, border: `1px solid rgba(${color},0.4)`, borderRadius: 8, color: `rgb(${color})`, fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }),
-                  statusMsg: (ok) => ({ marginTop: 8, padding: '8px 12px', borderRadius: 6, background: ok ? 'rgba(0,255,136,0.1)' : 'rgba(255,68,68,0.1)', border: `1px solid ${ok ? '#00ff88' : '#ff4444'}`, color: ok ? '#00ff88' : '#ff4444', fontSize: 11, fontFamily: "'Share Tech Mono'" })
-                };
-
-                const handleChangePw = async () => {
-                  if (pwForm.newPassword !== pwForm.confirmPassword) { setPwStatus({ ok: false, msg: 'Passwords do not match' }); return; }
-                  if (pwForm.newPassword.length < 6) { setPwStatus({ ok: false, msg: 'Min. 6 characters required' }); return; }
-                  setPwLoading(true);
-                  try {
-                    const res = await fetch(`${getServerUrl()}/api/users/${userId}/change-password`, { method: 'POST', headers: hdrs, body: JSON.stringify({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword }) });
-                    const d = await res.json();
-                    setPwStatus({ ok: res.ok, msg: d.message || d.error });
-                    if (res.ok) setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-                  } catch (err) { setPwStatus({ ok: false, msg: 'Connection error' }); }
-                  setPwLoading(false);
-                  setTimeout(() => setPwStatus(null), 5000);
-                };
-
-                const handleSetup2FA = async () => {
-                  setMfaLoading(true);
-                  try {
-                    const res = await fetch(`${getServerUrl()}/api/mfa/setup`, { method: 'POST', headers: hdrs });
-                    const d = await res.json();
-                    if (res.ok) setMfaQR(d.qrCode);
-                    else setMfaStatus({ ok: false, msg: d.error || 'Setup failed' });
-                  } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
-                  setMfaLoading(false);
-                };
-
-                const handleDisable2FA = async () => {
-                  setDisable2FAConfirm(false);
-                  setMfaLoading(true);
-                  try {
-                    const res = await fetch(`${getServerUrl()}/api/mfa/disable`, { method: 'POST', headers: hdrs });
-                    const d = await res.json();
-                    setMfaStatus({ ok: res.ok, msg: d.message || d.error });
-                    setMfaQR(null);
-                  } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
-                  setMfaLoading(false);
-                  setTimeout(() => setMfaStatus(null), 5000);
-                };
-
-                const handleRequestErasure = async () => {
-                  if (!erasureReason.trim()) {
-                    setErasureStatus({ ok: false, msg: 'Reason is required' });
-                    return;
-                  }
-                  try {
-                    const res = await fetch(`${getServerUrl()}/api/erasure/request`, {
-                      method: 'POST',
-                      headers: hdrs,
-                      body: JSON.stringify({ patient_id: userId, reason: erasureReason })
-                    });
-                    const d = await res.json();
-                    if (res.ok) {
-                      setErasureStatus({ ok: true, msg: '✅ Erasure request submitted. Under compliance review.' });
-                      setErasureReason('');
-                    } else {
-                      setErasureStatus({ ok: false, msg: d.error || 'Request failed' });
-                    }
-                  } catch (e) {
-                    setErasureStatus({ ok: false, msg: 'Connection error' });
-                  }
-                  setTimeout(() => setErasureStatus(null), 6000);
-                };
-
-                return (
-                  <>
-                    {/* Change Password */}
-                    <div style={S.card}>
-                      <h4 style={{ fontFamily: "'Orbitron'", color: '#ffb800', margin: '0 0 16px 0', fontSize: 12 }}>🔑 CHANGE LOGIN PASSWORD</h4>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
-                        {[['currentPassword', 'CURRENT PASSWORD'], ['newPassword', 'NEW PASSWORD'], ['confirmPassword', 'CONFIRM NEW PASSWORD']].map(([key, lbl]) => (
-                          <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={S.label}>{lbl}</label>
-                            <input type="password" style={S.input} value={pwForm[key]} onChange={e => setPwForm(p => ({ ...p, [key]: e.target.value }))} placeholder="••••••••" />
-                          </div>
-                        ))}
-                      </div>
-                      <div style={{ marginTop: 14, display: 'flex', gap: 12, alignItems: 'center' }}>
-                        <button onClick={handleChangePw} disabled={pwLoading} style={{ ...S.btn('255,184,0'), opacity: pwLoading ? 0.5 : 1 }}>
-                          {pwLoading ? 'UPDATING…' : '🔐 UPDATE PASSWORD'}
-                        </button>
-                        {pwStatus && <div style={S.statusMsg(pwStatus.ok)}>{pwStatus.ok ? '✅' : '❌'} {pwStatus.msg}</div>}
-                      </div>
-                    </div>
-
-                    {/* 2FA Disable Confirm Modal */}
-                    {disable2FAConfirm && (
-                      <div style={{ position: 'fixed', inset: 0, zIndex: 999999, background: 'rgba(0,5,20,0.88)', backdropFilter: 'blur(12px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setDisable2FAConfirm(false)}>
-                        <div style={{ background: 'rgba(8,18,42,0.98)', border: '1px solid rgba(255,68,68,0.3)', borderRadius: 14, padding: 30, maxWidth: 420, width: '90%', boxShadow: '0 0 40px rgba(255,40,40,0.1)' }} onClick={e => e.stopPropagation()}>
-                          <div style={{ fontFamily: "'Orbitron'", fontSize: 14, color: '#ff4444', fontWeight: 900, marginBottom: 8 }}>🔓 DISABLE TWO-FACTOR AUTH</div>
-                          <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.7)', fontFamily: "'Share Tech Mono'", marginBottom: 20, lineHeight: 1.65 }}>
-                            Disabling 2FA will remove your second security layer. Your account will be protected only by your password.<br /><br />
-                            <strong style={{ color: '#ffb800' }}>This significantly reduces your account security.</strong>
-                          </div>
-                          <div style={{ display: 'flex', gap: 12 }}>
-                            <button onClick={handleDisable2FA} style={{ flex: 1, padding: '10px 16px', background: 'rgba(255,40,40,0.14)', border: '1px solid rgba(255,40,40,0.5)', borderRadius: 8, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>
-                              🔓 YES, DISABLE 2FA
-                            </button>
-                            <button onClick={() => setDisable2FAConfirm(false)} style={{ flex: 1, padding: '10px 16px', background: 'transparent', border: '1px solid rgba(160,200,255,0.15)', borderRadius: 8, color: 'rgba(160,200,255,0.5)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer' }}>
-                              CANCEL
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 2FA */}
-                    <div style={S.card}>
-                      <h4 style={{ fontFamily: "'Orbitron'", color: '#00ff88', margin: '0 0 12px 0', fontSize: 12 }}>🛡️ TWO-FACTOR AUTHENTICATION (TOTP)</h4>
-                      <p style={{ fontSize: 12, color: 'rgba(160,200,255,0.5)', marginBottom: 14, fontFamily: "'Share Tech Mono'", lineHeight: 1.6 }}>
-                        Add a second layer of security using an authenticator app (Google Authenticator, Authy, etc.)
-                      </p>
-                      <div style={{ display: 'flex', gap: 12 }}>
-                        <button onClick={handleSetup2FA} disabled={mfaLoading} style={{ ...S.btn('0,255,136'), opacity: mfaLoading ? 0.5 : 1 }}>
-                          {mfaLoading ? '⏳ LOADING…' : '🔒 ENABLE 2FA — Get QR Code'}
-                        </button>
-                        <button onClick={() => setDisable2FAConfirm(true)} disabled={mfaLoading} style={{ ...S.btn('255,68,68'), opacity: mfaLoading ? 0.5 : 1 }}>
-                          🔓 DISABLE 2FA
-                        </button>
-                      </div>
-                      {mfaQR && (
-                        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          <div style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'" }}>SCAN WITH YOUR AUTHENTICATOR APP</div>
-                          <img src={mfaQR} alt="2FA QR Code" style={{ width: 160, height: 160, background: '#fff', borderRadius: 6, padding: 4, border: '2px solid rgba(0,255,136,0.25)' }} />
-                          <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'" }}>Enter the 6-digit code at next login.</div>
-                        </div>
-                      )}
-                      {mfaStatus && <div style={{ ...S.statusMsg(mfaStatus.ok), marginTop: 12 }}>{mfaStatus.ok ? '✅' : '❌'} {mfaStatus.msg}</div>}
-                    </div>
-
-                    {/* DPDP Erasure request */}
-                    <div style={S.card}>
-                      <h4 style={{ fontFamily: "'Orbitron'", color: '#ff4444', margin: '0 0 12px 0', fontSize: 12 }}>🔐 DPDP RIGHT TO ERASURE (DATA PURGE)</h4>
-                      <p style={{ fontSize: 12, color: 'rgba(160,200,255,0.5)', marginBottom: 14, fontFamily: "'Share Tech Mono'", lineHeight: 1.6 }}>
-                        Under the DPDP Act 2023, you have the right to request the complete deletion of your patient health profile and medical history. This will initiate an administrator review to delete your records permanently.
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        <textarea
-                          value={erasureReason}
-                          onChange={e => setErasureReason(e.target.value)}
-                          placeholder="Reason for erasure request (required)..."
-                          rows={2}
-                          style={{
-                            padding: 10,
-                            background: 'rgba(0,0,0,0.3)',
-                            border: '1px solid rgba(255,68,68,0.25)',
-                            borderRadius: 6,
-                            color: '#fff',
-                            fontSize: 12,
-                            outline: 'none',
-                            fontFamily: "'Share Tech Mono'"
-                          }}
-                        />
-                        <button onClick={handleRequestErasure} style={{ ...S.btn('255,68,68'), width: 'fit-content' }}>
-                          🚨 REQUEST PERMANENT ERASURE
-                        </button>
-                        {erasureStatus && <div style={S.statusMsg(erasureStatus.ok)}>{erasureStatus.msg}</div>}
-                      </div>
-                    </div>
-                  </>
-                );
-              };
-              return <PwSection key="patient-pw-2fa" />;
-            })()}
+            <PatientPwSecuritySection userId={profile?.id} />
           </div>
         )}
       </div>
@@ -888,5 +704,238 @@ export default function PatientPortal() {
         </div>
       )}
     </div>
+  );
+}
+
+function PatientPwSecuritySection({ userId }) {
+  const [pwForm, setPwForm] = React.useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [pwStatus, setPwStatus] = React.useState(null);
+  const [pwLoading, setPwLoading] = React.useState(false);
+  const [mfaQR, setMfaQR] = React.useState(null);
+  const [mfaTempSecret, setMfaTempSecret] = React.useState('');
+  const [mfaVerifyCode, setMfaVerifyCode] = React.useState('');
+  const [mfaStatus, setMfaStatus] = React.useState(null);
+  const [mfaLoading, setMfaLoading] = React.useState(false);
+  const [disable2FAConfirm, setDisable2FAConfirm] = React.useState(false);
+  const [disablePw, setDisablePw] = React.useState('');
+  const [disableCode, setDisableCode] = React.useState('');
+  const [erasureReason, setErasureReason] = React.useState('');
+  const [erasureStatus, setErasureStatus] = React.useState(null);
+  const token = sessionStorage.getItem('rescuelink_token');
+  const hdrs = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` };
+
+  const S = {
+    card: { marginTop: 24, padding: 20, border: '1px solid rgba(0,200,255,0.15)', borderRadius: 10, background: 'rgba(0,0,0,0.2)' },
+    label: { fontSize: 11, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'", display: 'block', marginBottom: 6 },
+    input: { padding: 10, background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,200,255,0.2)', borderRadius: 6, color: '#fff', width: '100%', boxSizing: 'border-box', fontSize: 13, outline: 'none' },
+    btn: (color) => ({ padding: '10px 22px', background: `rgba(${color},0.14)`, border: `1px solid rgba(${color},0.4)`, borderRadius: 8, color: `rgb(${color})`, fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }),
+    statusMsg: (ok) => ({ marginTop: 8, padding: '8px 12px', borderRadius: 6, background: ok ? 'rgba(0,255,136,0.1)' : 'rgba(255,68,68,0.1)', border: `1px solid ${ok ? '#00ff88' : '#ff4444'}`, color: ok ? '#00ff88' : '#ff4444', fontSize: 11, fontFamily: "'Share Tech Mono'" })
+  };
+
+  const handleChangePw = async () => {
+    if (pwForm.newPassword !== pwForm.confirmPassword) { setPwStatus({ ok: false, msg: 'Passwords do not match' }); return; }
+    if (pwForm.newPassword.length < 6) { setPwStatus({ ok: false, msg: 'Min. 6 characters required' }); return; }
+    setPwLoading(true);
+    try {
+      const res = await fetch(`${getServerUrl()}/api/users/${userId}/change-password`, { method: 'POST', headers: hdrs, body: JSON.stringify({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword }) });
+      const d = await res.json();
+      setPwStatus({ ok: res.ok, msg: d.message || d.error });
+      if (res.ok) setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err) { setPwStatus({ ok: false, msg: 'Connection error' }); }
+    setPwLoading(false);
+    setTimeout(() => setPwStatus(null), 5000);
+  };
+
+  const handleSetup2FA = async () => {
+    setMfaLoading(true);
+    setMfaStatus(null);
+    try {
+      const res = await fetch(`${getServerUrl()}/api/mfa/setup`, { method: 'POST', headers: hdrs });
+      const d = await res.json();
+      if (res.ok) {
+        setMfaQR(d.qrCode);
+        setMfaTempSecret(d.tempSecret || '');
+        setMfaVerifyCode('');
+      } else setMfaStatus({ ok: false, msg: d.error || 'Setup failed' });
+    } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
+    setMfaLoading(false);
+  };
+
+  const handleEnable2FA = async () => {
+    if (!mfaVerifyCode.trim() || !mfaTempSecret) {
+      setMfaStatus({ ok: false, msg: 'Enter the 6-digit authenticator code first' });
+      return;
+    }
+    setMfaLoading(true);
+    try {
+      const res = await fetch(`${getServerUrl()}/api/mfa/enable`, {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ code: mfaVerifyCode.trim(), tempSecret: mfaTempSecret })
+      });
+      const d = await res.json();
+      setMfaStatus({ ok: res.ok, msg: d.message || d.error });
+      if (res.ok) {
+        setMfaQR(null);
+        setMfaTempSecret('');
+        setMfaVerifyCode('');
+      }
+    } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
+    setMfaLoading(false);
+  };
+
+  const handleDisable2FA = async () => {
+    if (!disablePw || !disableCode.trim()) {
+      setMfaStatus({ ok: false, msg: 'Current password and 6-digit 2FA code are required' });
+      return;
+    }
+    setDisable2FAConfirm(false);
+    setMfaLoading(true);
+    try {
+      const res = await fetch(`${getServerUrl()}/api/mfa/disable`, {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ password: disablePw, code: disableCode.trim() })
+      });
+      const d = await res.json();
+      setMfaStatus({ ok: res.ok, msg: d.message || d.error });
+      if (res.ok) {
+        setMfaQR(null);
+        setMfaTempSecret('');
+        setDisablePw('');
+        setDisableCode('');
+      }
+    } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
+    setMfaLoading(false);
+    setTimeout(() => setMfaStatus(null), 5000);
+  };
+
+  const handleRequestErasure = async () => {
+    if (!erasureReason.trim()) {
+      setErasureStatus({ ok: false, msg: 'Reason is required' });
+      return;
+    }
+    try {
+      const res = await fetch(`${getServerUrl()}/api/erasure/request`, {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ patient_id: userId, reason: erasureReason })
+      });
+      const d = await res.json();
+      if (res.ok) {
+        setErasureStatus({ ok: true, msg: '✅ Erasure request submitted. Under compliance review.' });
+        setErasureReason('');
+      } else {
+        setErasureStatus({ ok: false, msg: d.error || 'Request failed' });
+      }
+    } catch (e) {
+      setErasureStatus({ ok: false, msg: 'Connection error' });
+    }
+    setTimeout(() => setErasureStatus(null), 6000);
+  };
+
+  return (
+    <>
+      {/* Change Password */}
+      <div style={S.card}>
+        <h4 style={{ fontFamily: "'Orbitron'", color: '#ffb800', margin: '0 0 16px 0', fontSize: 12 }}>🔑 CHANGE LOGIN PASSWORD</h4>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
+          {[['currentPassword', 'CURRENT PASSWORD'], ['newPassword', 'NEW PASSWORD'], ['confirmPassword', 'CONFIRM NEW PASSWORD']].map(([key, lbl]) => (
+            <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={S.label}>{lbl}</label>
+              <input type="password" style={S.input} value={pwForm[key]} onChange={e => setPwForm(p => ({ ...p, [key]: e.target.value }))} placeholder="••••••••" />
+            </div>
+          ))}
+        </div>
+        <div style={{ marginTop: 14, display: 'flex', gap: 12, alignItems: 'center' }}>
+          <button type="button" onClick={handleChangePw} disabled={pwLoading} style={{ ...S.btn('255,184,0'), opacity: pwLoading ? 0.5 : 1 }}>
+            {pwLoading ? 'UPDATING…' : '🔐 UPDATE PASSWORD'}
+          </button>
+          {pwStatus && <div style={S.statusMsg(pwStatus.ok)}>{pwStatus.ok ? '✅' : '❌'} {pwStatus.msg}</div>}
+        </div>
+      </div>
+
+      {/* 2FA Disable Confirm Modal */}
+      {disable2FAConfirm && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 999999, background: 'rgba(0,5,20,0.88)', backdropFilter: 'blur(12px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setDisable2FAConfirm(false)}>
+          <div style={{ background: 'rgba(8,18,42,0.98)', border: '1px solid rgba(255,68,68,0.3)', borderRadius: 14, padding: 30, maxWidth: 420, width: '90%', boxShadow: '0 0 40px rgba(255,40,40,0.1)' }} onClick={e => e.stopPropagation()}>
+            <div style={{ fontFamily: "'Orbitron'", fontSize: 14, color: '#ff4444', fontWeight: 900, marginBottom: 8 }}>🔓 DISABLE TWO-FACTOR AUTH</div>
+            <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.7)', fontFamily: "'Share Tech Mono'", marginBottom: 16, lineHeight: 1.65 }}>
+              Confirm your current password and active 6-digit authenticator code to disable 2FA.<br />
+              <strong style={{ color: '#ffb800' }}>This significantly reduces your account security.</strong>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+              <input type="password" style={S.input} placeholder="Current Password" value={disablePw} onChange={e => setDisablePw(e.target.value)} />
+              <input type="text" style={S.input} placeholder="6-digit 2FA Code" maxLength={6} value={disableCode} onChange={e => setDisableCode(e.target.value.replace(/\D/g, ''))} />
+            </div>
+            <div style={{ display: 'flex', gap: 12 }}>
+              <button type="button" onClick={handleDisable2FA} disabled={mfaLoading || !disablePw || disableCode.length < 6} style={{ flex: 1, padding: '10px 16px', background: 'rgba(255,40,40,0.14)', border: '1px solid rgba(255,40,40,0.5)', borderRadius: 8, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>
+                🔓 YES, DISABLE 2FA
+              </button>
+              <button type="button" onClick={() => setDisable2FAConfirm(false)} style={{ flex: 1, padding: '10px 16px', background: 'transparent', border: '1px solid rgba(160,200,255,0.15)', borderRadius: 8, color: 'rgba(160,200,255,0.5)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer' }}>
+                CANCEL
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2FA */}
+      <div style={S.card}>
+        <h4 style={{ fontFamily: "'Orbitron'", color: '#00ff88', margin: '0 0 12px 0', fontSize: 12 }}>🛡️ TWO-FACTOR AUTHENTICATION (TOTP)</h4>
+        <p style={{ fontSize: 12, color: 'rgba(160,200,255,0.5)', marginBottom: 14, fontFamily: "'Share Tech Mono'", lineHeight: 1.6 }}>
+          Add a second layer of security using an authenticator app (Google Authenticator, Authy, etc.)
+        </p>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <button type="button" onClick={handleSetup2FA} disabled={mfaLoading} style={{ ...S.btn('0,255,136'), opacity: mfaLoading ? 0.5 : 1 }}>
+            {mfaLoading ? '⏳ LOADING…' : '🔒 ENABLE 2FA — Get QR Code'}
+          </button>
+          <button type="button" onClick={() => setDisable2FAConfirm(true)} disabled={mfaLoading} style={{ ...S.btn('255,68,68'), opacity: mfaLoading ? 0.5 : 1 }}>
+            🔓 DISABLE 2FA
+          </button>
+        </div>
+        {mfaQR && (
+          <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'" }}>SCAN WITH YOUR AUTHENTICATOR APP</div>
+            <img src={mfaQR} alt="2FA QR Code" style={{ width: 160, height: 160, background: '#fff', borderRadius: 6, padding: 4, border: '2px solid rgba(0,255,136,0.25)' }} />
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+              <input type="text" maxLength={6} placeholder="6-digit code" value={mfaVerifyCode} onChange={e => setMfaVerifyCode(e.target.value.replace(/\D/g, ''))} style={{ ...S.input, width: 160 }} />
+              <button type="button" onClick={handleEnable2FA} disabled={mfaLoading || mfaVerifyCode.length < 6} style={S.btn('0,255,136')}>✅ VERIFY & ACTIVATE</button>
+            </div>
+          </div>
+        )}
+        {mfaStatus && <div style={{ ...S.statusMsg(mfaStatus.ok), marginTop: 12 }}>{mfaStatus.ok ? '✅' : '❌'} {mfaStatus.msg}</div>}
+      </div>
+
+      {/* DPDP Erasure request */}
+      <div style={S.card}>
+        <h4 style={{ fontFamily: "'Orbitron'", color: '#ff4444', margin: '0 0 12px 0', fontSize: 12 }}>🔐 DPDP RIGHT TO ERASURE (DATA PURGE)</h4>
+        <p style={{ fontSize: 12, color: 'rgba(160,200,255,0.5)', marginBottom: 14, fontFamily: "'Share Tech Mono'", lineHeight: 1.6 }}>
+          Under the DPDP Act 2023, you have the right to request the complete deletion of your patient health profile and medical history. This will initiate an administrator review to delete your records permanently.
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <textarea
+            value={erasureReason}
+            onChange={e => setErasureReason(e.target.value)}
+            placeholder="Reason for erasure request (required)..."
+            rows={2}
+            style={{
+              padding: 10,
+              background: 'rgba(0,0,0,0.3)',
+              border: '1px solid rgba(255,68,68,0.25)',
+              borderRadius: 6,
+              color: '#fff',
+              fontSize: 12,
+              outline: 'none',
+              fontFamily: "'Share Tech Mono'"
+            }}
+          />
+          <button type="button" onClick={handleRequestErasure} style={{ ...S.btn('255,68,68'), width: 'fit-content' }}>
+            🚨 REQUEST PERMANENT ERASURE
+          </button>
+          {erasureStatus && <div style={S.statusMsg(erasureStatus.ok)}>{erasureStatus.msg}</div>}
+        </div>
+      </div>
+    </>
   );
 }

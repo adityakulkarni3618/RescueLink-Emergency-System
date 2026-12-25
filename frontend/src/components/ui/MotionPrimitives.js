@@ -20,6 +20,7 @@ export function ToggleSquash({
 }) {
   const knobRef = useRef(null);
   const trackRef = useRef(null);
+  const mountedRef = useRef(false);
   const w = size === 'sm' ? 42 : 52;
   const h = size === 'sm' ? 24 : 28;
   const knob = h - 6;
@@ -27,7 +28,9 @@ export function ToggleSquash({
 
   useEffect(() => {
     if (!knobRef.current) return;
-    if (prefersReducedMotion()) {
+    gsap.killTweensOf(knobRef.current);
+    if (!mountedRef.current || prefersReducedMotion()) {
+      mountedRef.current = true;
       gsap.set(knobRef.current, { x: checked ? travel : 0, scaleX: 1, scaleY: 1 });
       return;
     }
@@ -53,6 +56,7 @@ export function ToggleSquash({
       role="switch"
       aria-checked={checked}
       aria-label={ariaLabel || label}
+      className="rl-custom-ui rl-toggle-squash"
       onClick={() => onChange && onChange(!checked)}
       style={{
         display: 'inline-flex',
@@ -116,29 +120,37 @@ export function HoldToConfirmButton({
   const fillRef = useRef(null);
   const btnRef = useRef(null);
   const timerRef = useRef(null);
+  const activeHoldRef = useRef(false);
   const [holding, setHolding] = useState(false);
 
   const cancelHold = () => {
+    if (!activeHoldRef.current && !timerRef.current) return;
+    activeHoldRef.current = false;
     setHolding(false);
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
     if (fillRef.current) {
+      gsap.killTweensOf(fillRef.current);
       gsap.to(fillRef.current, { scaleX: 0, duration: 0.2, ease: 'power2.out' });
     }
     if (btnRef.current) {
+      gsap.killTweensOf(btnRef.current);
       gsap.to(btnRef.current, { scale: 1, duration: 0.2, ease: 'power2.out' });
     }
   };
 
   const startHold = () => {
-    if (disabled || holding) return;
+    if (disabled || activeHoldRef.current) return;
+    activeHoldRef.current = true;
     setHolding(true);
     if (btnRef.current && !prefersReducedMotion()) {
+      gsap.killTweensOf(btnRef.current);
       gsap.to(btnRef.current, { scale: 0.97, duration: 0.15, ease: 'power2.out' });
     }
     if (fillRef.current && !prefersReducedMotion()) {
+      gsap.killTweensOf(fillRef.current);
       gsap.fromTo(
         fillRef.current,
         { scaleX: 0 },
@@ -146,6 +158,8 @@ export function HoldToConfirmButton({
       );
     }
     timerRef.current = setTimeout(() => {
+      activeHoldRef.current = false;
+      timerRef.current = null;
       setHolding(false);
       if (btnRef.current && !prefersReducedMotion()) {
         gsap.fromTo(btnRef.current, { scale: 1.03 }, { scale: 1, duration: 0.25, ease: 'back.out(2)' });
@@ -163,15 +177,21 @@ export function HoldToConfirmButton({
       type="button"
       disabled={disabled}
       title={title || holdHint}
-      className={className}
-      onMouseDown={startHold}
-      onMouseUp={cancelHold}
-      onMouseLeave={cancelHold}
-      onTouchStart={startHold}
-      onTouchEnd={cancelHold}
+      className={`rl-custom-ui rl-hold-confirm-btn ${className}`.trim()}
+      onPointerDown={startHold}
+      onPointerUp={cancelHold}
+      onPointerLeave={cancelHold}
+      onPointerCancel={cancelHold}
+      onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !disabled) {
-          onConfirm && onConfirm();
+        if ((e.key === 'Enter' || e.key === ' ') && !disabled && !e.repeat) {
+          e.preventDefault();
+          startHold();
+        }
+      }}
+      onKeyUp={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          cancelHold();
         }
       }}
       style={{
@@ -179,6 +199,7 @@ export function HoldToConfirmButton({
         overflow: 'hidden',
         userSelect: 'none',
         WebkitUserSelect: 'none',
+        touchAction: 'none',
         ...style,
       }}
     >
@@ -216,17 +237,24 @@ export function MagneticButton({
 }) {
   const ref = useRef(null);
 
+  useEffect(() => {
+    if (disabled && ref.current) {
+      gsap.set(ref.current, { x: 0, y: 0 });
+    }
+  }, [disabled]);
+
   const handleMove = (e) => {
     if (disabled || !ref.current || prefersReducedMotion()) return;
     const rect = ref.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const dx = (e.clientX - (rect.left + rect.width / 2)) * strength;
     const dy = (e.clientY - (rect.top + rect.height / 2)) * strength;
-    gsap.to(ref.current, { x: dx, y: dy, duration: 0.25, ease: 'power3.out' });
+    gsap.to(ref.current, { x: dx, y: dy, duration: 0.24, ease: 'power3.out', overwrite: 'auto' });
   };
 
   const handleLeave = () => {
     if (!ref.current) return;
-    gsap.to(ref.current, { x: 0, y: 0, duration: 0.45, ease: 'elastic.out(1, 0.45)' });
+    gsap.to(ref.current, { x: 0, y: 0, duration: 0.45, ease: 'elastic.out(1, 0.45)', overwrite: 'auto' });
   };
 
   return (
@@ -238,8 +266,8 @@ export function MagneticButton({
       onClick={onClick}
       onMouseMove={handleMove}
       onMouseLeave={handleLeave}
-      className={className}
-      style={style}
+      className={`rl-magnetic-btn ${className}`.trim()}
+      style={{ willChange: 'transform', ...style }}
     >
       {children}
     </button>
@@ -263,27 +291,53 @@ export function TabPillGlide({
   const wrapRef = useRef(null);
   const pillRef = useRef(null);
   const btnRefs = useRef({});
+  const isFirstRenderRef = useRef(true);
+  const tabsSignature = tabs.map((t) => `${t.id}:${t.label}`).join('|');
 
   useLayoutEffect(() => {
-    const activeBtn = btnRefs.current[activeId];
-    const pillEl = pillRef.current;
-    if (!activeBtn || !pillEl) return;
+    const syncPill = (immediate = false) => {
+      const activeBtn = btnRefs.current[activeId];
+      const pillEl = pillRef.current;
+      if (!activeBtn || !pillEl) return;
 
-    const props = {
-      x: activeBtn.offsetLeft,
-      width: activeBtn.offsetWidth,
+      const props = {
+        x: activeBtn.offsetLeft,
+        y: activeBtn.offsetTop,
+        width: activeBtn.offsetWidth,
+        height: activeBtn.offsetHeight,
+      };
+
+      if (immediate || prefersReducedMotion()) {
+        gsap.set(pillEl, props);
+      } else {
+        gsap.to(pillEl, { ...props, duration: 0.34, ease: 'back.out(1.4)', overwrite: 'auto' });
+      }
     };
 
-    if (prefersReducedMotion()) {
-      gsap.set(pillEl, props);
-    } else {
-      gsap.to(pillEl, { ...props, duration: 0.34, ease: 'back.out(1.4)' });
+    syncPill(isFirstRenderRef.current);
+    isFirstRenderRef.current = false;
+
+    const wrapEl = wrapRef.current;
+    let ro = null;
+    if (wrapEl && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => syncPill(true));
+      ro.observe(wrapEl);
     }
-  }, [activeId, tabs.length]);
+    const onResize = () => syncPill(true);
+    window.addEventListener('resize', onResize);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => syncPill(true)).catch(() => {});
+    }
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [activeId, tabsSignature]);
 
   return (
     <div
       ref={wrapRef}
+      className="rl-custom-ui rl-tab-pill-glide"
       style={{
         position: 'relative',
         display: 'flex',
@@ -291,22 +345,23 @@ export function TabPillGlide({
         alignItems: 'center',
         padding: 4,
         borderRadius: 10,
-        background: 'rgba(0,0,0,0.22)',
-        border: '1px solid rgba(0,200,255,0.14)',
+        background: 'var(--theme-card-bg, rgba(0,0,0,0.22))',
+        border: '1px solid var(--theme-border, rgba(0,200,255,0.14))',
         ...containerStyle,
       }}
     >
       <div
         ref={pillRef}
+        className="rl-tab-pill-indicator"
         aria-hidden="true"
         style={{
           position: 'absolute',
-          top: 4,
-          bottom: 4,
+          top: 0,
           left: 0,
+          height: 32,
           borderRadius: 7,
-          background: pillColor,
-          border: pillBorder,
+          background: pillColor || 'rgba(var(--theme-accent-rgb, 0, 200, 255), 0.16)',
+          border: pillBorder || '1px solid rgba(var(--theme-accent-rgb, 0, 200, 255), 0.45)',
           pointerEvents: 'none',
           zIndex: 0,
         }}
@@ -318,6 +373,7 @@ export function TabPillGlide({
             key={tab.id}
             ref={(el) => { btnRefs.current[tab.id] = el; }}
             type="button"
+            className="rl-custom-ui"
             onClick={() => onSelect && onSelect(tab.id)}
             style={{
               position: 'relative',
@@ -325,7 +381,7 @@ export function TabPillGlide({
               background: 'transparent',
               border: 'none',
               padding: '8px 13px',
-              color: isActive ? activeColor : inactiveColor,
+              color: isActive ? 'var(--theme-accent, ' + activeColor + ')' : 'var(--theme-text-secondary, ' + inactiveColor + ')',
               fontFamily: "'Orbitron', sans-serif",
               fontSize: 10.5,
               fontWeight: isActive ? 700 : 500,
@@ -348,20 +404,26 @@ export function TabPillGlide({
  */
 export function SkeletonHandoff({ loading = false, rows = 3, children }) {
   const contentRef = useRef(null);
+  const wasLoadingRef = useRef(loading);
 
   useEffect(() => {
-    if (!loading && contentRef.current && !prefersReducedMotion()) {
+    if (loading) {
+      wasLoadingRef.current = true;
+      return;
+    }
+    if (wasLoadingRef.current && contentRef.current && !prefersReducedMotion()) {
+      wasLoadingRef.current = false;
       gsap.fromTo(
         contentRef.current,
         { opacity: 0, y: 8 },
-        { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' }
+        { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out', clearProps: 'transform,opacity' }
       );
     }
   }, [loading]);
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="rl-skeleton-handoff" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <style>{`
           @keyframes rlShimmer {
             0% { background-position: -220% 0; }
@@ -374,10 +436,10 @@ export function SkeletonHandoff({ loading = false, rows = 3, children }) {
             style={{
               height: i === 0 ? 74 : 58,
               borderRadius: 12,
-              background: 'linear-gradient(90deg, rgba(0,200,255,0.06) 25%, rgba(0,200,255,0.16) 50%, rgba(0,200,255,0.06) 75%)',
+              background: 'linear-gradient(90deg, rgba(var(--theme-accent-rgb, 0, 200, 255), 0.08) 25%, rgba(var(--theme-accent-rgb, 0, 200, 255), 0.22) 50%, rgba(var(--theme-accent-rgb, 0, 200, 255), 0.08) 75%)',
               backgroundSize: '200% 100%',
               animation: 'rlShimmer 1.35s linear infinite',
-              border: '1px solid rgba(0,200,255,0.12)',
+              border: '1px solid var(--theme-border, rgba(0,200,255,0.16))',
             }}
           />
         ))}
@@ -405,23 +467,40 @@ export function ButtonToProgress({
 }) {
   const btnRef = useRef(null);
   const progressRef = useRef(null);
+  const [showBar, setShowBar] = useState(status === 'loading');
+
+  useEffect(() => {
+    let hideTimer = null;
+    if (status === 'loading') {
+      setShowBar(true);
+    } else if (status === 'success') {
+      hideTimer = setTimeout(() => setShowBar(false), 260);
+    } else {
+      setShowBar(false);
+    }
+    return () => { if (hideTimer) clearTimeout(hideTimer); };
+  }, [status]);
 
   useEffect(() => {
     if (!btnRef.current || prefersReducedMotion()) return;
+    gsap.killTweensOf(btnRef.current);
     if (status === 'loading') {
       gsap.to(btnRef.current, { scale: 0.985, duration: 0.2, ease: 'power2.out' });
       if (progressRef.current) {
-        gsap.fromTo(progressRef.current, { scaleX: 0 }, { scaleX: 0.85, duration: 1.4, ease: 'power1.out' });
+        gsap.killTweensOf(progressRef.current);
+        gsap.fromTo(progressRef.current, { scaleX: 0, opacity: 1 }, { scaleX: 0.85, duration: 1.4, ease: 'power1.out' });
       }
     } else if (status === 'success') {
-      if (progressRef.current) gsap.to(progressRef.current, { scaleX: 1, duration: 0.2 });
+      if (progressRef.current) {
+        gsap.to(progressRef.current, { scaleX: 1, opacity: 0, duration: 0.24, ease: 'power2.out' });
+      }
       gsap.fromTo(btnRef.current, { scale: 0.96 }, { scale: 1, duration: 0.35, ease: 'back.out(2)' });
     } else if (status === 'error') {
       gsap.fromTo(btnRef.current, { x: -5 }, { x: 0, duration: 0.35, ease: 'elastic.out(1, 0.3)' });
     } else {
       gsap.to(btnRef.current, { scale: 1, duration: 0.2 });
     }
-  }, [status]);
+  }, [status, showBar]);
 
   const label =
     status === 'loading'
@@ -437,16 +516,17 @@ export function ButtonToProgress({
       ref={btnRef}
       type={type}
       disabled={disabled || status === 'loading'}
+      aria-busy={status === 'loading'}
       onClick={onClick}
-      className={className}
+      className={`rl-btn-progress ${status === 'success' ? 'is-success' : ''} ${className}`.trim()}
       style={{
         position: 'relative',
         overflow: 'hidden',
         ...style,
-        ...(status === 'success' ? { background: 'rgba(22,163,74,0.2)', borderColor: '#22c55e', color: '#22c55e' } : {}),
+        ...(status === 'success' ? { background: 'rgba(22,163,74,0.2)', border: '1px solid #22c55e', color: '#16a34a' } : {}),
       }}
     >
-      {status === 'loading' && (
+      {showBar && (
         <span
           ref={progressRef}
           aria-hidden="true"
@@ -456,7 +536,7 @@ export function ButtonToProgress({
             bottom: 0,
             height: 3,
             width: '100%',
-            background: '#00c8ff',
+            background: status === 'success' ? '#22c55e' : 'var(--theme-accent, #00c8ff)',
             transformOrigin: '0% 50%',
           }}
         />
@@ -472,6 +552,7 @@ export function ButtonToProgress({
 export function OriginAwareMenu({
   open = false,
   origin = 'top right',
+  onClose = null,
   className = '',
   style = {},
   children,
@@ -479,28 +560,48 @@ export function OriginAwareMenu({
   const menuRef = useRef(null);
 
   useEffect(() => {
-    if (!open || !menuRef.current || prefersReducedMotion()) return;
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        menuRef.current,
-        { opacity: 0, scale: 0.86, y: -6, transformOrigin: origin },
-        { opacity: 1, scale: 1, y: 0, duration: 0.28, ease: 'back.out(1.6)' }
-      );
-      if (menuRef.current.children && menuRef.current.children.length > 0) {
+    if (!open || !menuRef.current) return;
+    let ctx = null;
+    if (!prefersReducedMotion()) {
+      ctx = gsap.context(() => {
         gsap.fromTo(
-          Array.from(menuRef.current.children),
-          { opacity: 0, y: -4 },
-          { opacity: 1, y: 0, stagger: 0.03, duration: 0.2, ease: 'power2.out' }
+          menuRef.current,
+          { opacity: 0, scale: 0.86, y: -6, transformOrigin: origin },
+          { opacity: 1, scale: 1, y: 0, duration: 0.28, ease: 'back.out(1.6)', clearProps: 'transform' }
         );
-      }
-    });
-    return () => ctx.revert();
-  }, [open, origin]);
+        if (menuRef.current.children && menuRef.current.children.length > 0) {
+          gsap.fromTo(
+            Array.from(menuRef.current.children),
+            { opacity: 0, y: -4 },
+            { opacity: 1, y: 0, stagger: 0.03, duration: 0.2, ease: 'power2.out' }
+          );
+        }
+      });
+    }
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && onClose) onClose();
+    };
+    const onPointerDown = (e) => {
+      if (!onClose || !menuRef.current) return;
+      if (menuRef.current.contains(e.target)) return;
+      if (e.target.closest && e.target.closest('[aria-label="Toggle quick menu"]')) return;
+      onClose();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      if (ctx) ctx.revert();
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [open, origin, onClose]);
 
   if (!open) return null;
 
   return (
-    <div ref={menuRef} className={className} style={style}>
+    <div ref={menuRef} role="menu" className={className} style={style}>
       {children}
     </div>
   );
@@ -520,44 +621,60 @@ export function SearchExpand({
   const [expanded, setExpanded] = useState(Boolean(value));
   const wrapRef = useRef(null);
   const inputRef = useRef(null);
+  const mountedRef = useRef(false);
 
   useEffect(() => {
-    if (!wrapRef.current || prefersReducedMotion()) return;
+    if (value && !expanded) setExpanded(true);
+  }, [value, expanded]);
+
+  useEffect(() => {
+    if (!wrapRef.current) return;
+    if (!mountedRef.current || prefersReducedMotion()) {
+      mountedRef.current = true;
+      gsap.set(wrapRef.current, { width: expanded ? expandedWidth : 38 });
+      return;
+    }
     gsap.to(wrapRef.current, {
       width: expanded ? expandedWidth : 38,
       duration: 0.34,
       ease: 'back.out(1.3)',
+      overwrite: 'auto',
     });
+    let focusTimer = null;
     if (expanded) {
-      setTimeout(() => inputRef.current?.focus(), 60);
+      focusTimer = setTimeout(() => inputRef.current?.focus(), 60);
     }
+    return () => { if (focusTimer) clearTimeout(focusTimer); };
   }, [expanded, expandedWidth]);
 
   return (
     <div
       ref={wrapRef}
+      className="rl-custom-ui rl-search-expand"
       style={{
         display: 'inline-flex',
         alignItems: 'center',
         width: expanded ? expandedWidth : 38,
-        height: 34,
+        height: 36,
         borderRadius: 999,
-        background: 'rgba(0,200,255,0.08)',
-        border: '1px solid rgba(0,200,255,0.32)',
+        background: 'var(--theme-card-bg, rgba(0,200,255,0.08))',
+        border: '1px solid var(--theme-border, rgba(0,200,255,0.32))',
+        color: 'var(--theme-text-primary, #e0eaff)',
         overflow: 'hidden',
-        padding: '0 8px',
+        padding: '0 10px',
         boxSizing: 'border-box',
         gap: 6,
       }}
     >
       <button
         type="button"
+        className="rl-custom-ui"
         aria-label={ariaLabel}
         onClick={() => setExpanded((prev) => !prev)}
         style={{
           background: 'none',
           border: 'none',
-          color: '#00c8ff',
+          color: 'var(--theme-accent, #00c8ff)',
           cursor: 'pointer',
           padding: 0,
           fontSize: 13,
@@ -571,6 +688,7 @@ export function SearchExpand({
         <input
           ref={inputRef}
           type="text"
+          className="rl-custom-ui"
           value={value}
           onChange={(e) => onChange && onChange(e.target.value)}
           onKeyDown={(e) => {
@@ -581,17 +699,19 @@ export function SearchExpand({
           style={{
             border: 'none',
             background: 'transparent',
-            color: 'inherit',
+            color: 'var(--theme-text-primary, inherit)',
             fontSize: 12,
             outline: 'none',
             width: '100%',
             minWidth: 0,
+            padding: 0,
           }}
         />
       )}
       {expanded && value && (
         <button
           type="button"
+          className="rl-custom-ui"
           onClick={() => onChange && onChange('')}
           aria-label="Clear search"
           style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 12, padding: 0 }}
@@ -614,28 +734,41 @@ export function VelocityTiltCard({
   maxTilt = 8,
 }) {
   const cardRef = useRef(null);
+  const lastPointerRef = useRef({ x: 0, y: 0, t: 0 });
 
   const handleMove = (e) => {
     if (!cardRef.current || prefersReducedMotion()) return;
     const rect = cardRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const now = performance.now();
+    const dt = Math.max(8, now - (lastPointerRef.current.t || now));
+    const vx = lastPointerRef.current.t ? (e.clientX - lastPointerRef.current.x) / dt : 0;
+    const vy = lastPointerRef.current.t ? (e.clientY - lastPointerRef.current.y) / dt : 0;
+    lastPointerRef.current = { x: e.clientX, y: e.clientY, t: now };
+
     const nx = (e.clientX - rect.left) / rect.width - 0.5;
     const ny = (e.clientY - rect.top) / rect.height - 0.5;
+    const targetY = Math.max(-maxTilt * 1.25, Math.min(maxTilt * 1.25, nx * maxTilt * 2 + vx * 2.2));
+    const targetX = Math.max(-maxTilt * 1.25, Math.min(maxTilt * 1.25, -ny * maxTilt * 2 - vy * 2.2));
     gsap.to(cardRef.current, {
-      rotateY: nx * maxTilt * 2,
-      rotateX: -ny * maxTilt * 2,
+      rotateY: targetY,
+      rotateX: targetX,
       transformPerspective: 900,
-      duration: 0.25,
+      duration: 0.22,
       ease: 'power2.out',
+      overwrite: 'auto',
     });
   };
 
   const handleLeave = () => {
+    lastPointerRef.current = { x: 0, y: 0, t: 0 };
     if (!cardRef.current) return;
     gsap.to(cardRef.current, {
       rotateX: 0,
       rotateY: 0,
       duration: 0.55,
       ease: 'elastic.out(1, 0.5)',
+      overwrite: 'auto',
     });
   };
 
@@ -654,7 +787,7 @@ export function VelocityTiltCard({
 }
 
 /**
- * 10. Liquid Heart — Double-lub-dub cardiac beat SVG with animated liquid fill level.
+ * 10. Liquid Heart — Double-lub-dub cardiac beat SVG with animated liquid wave fill level.
  */
 export function LiquidHeart({
   bpm = 78,
@@ -663,6 +796,7 @@ export function LiquidHeart({
   color = '#ff3b5c',
 }) {
   const svgRef = useRef(null);
+  const waveRef = useRef(null);
   const pct = Math.max(15, Math.min(95, Number(fillPercent) || 76));
   const clipId = useRef(`rl-heart-clip-${Math.random().toString(36).slice(2, 8)}`).current;
 
@@ -671,16 +805,20 @@ export function LiquidHeart({
     const safeBpm = Math.max(40, Math.min(180, Number(bpm) || 78));
     const beatCycleSec = 60 / safeBpm;
     const ctx = gsap.context(() => {
+      gsap.set(svgRef.current, { transformOrigin: '50% 50%' });
       const tl = gsap.timeline({ repeat: -1, repeatDelay: Math.max(0.25, beatCycleSec - 0.36) });
       tl.to(svgRef.current, { scale: 1.18, duration: 0.11, ease: 'power2.out' })
         .to(svgRef.current, { scale: 0.96, duration: 0.08, ease: 'power2.in' })
         .to(svgRef.current, { scale: 1.12, duration: 0.1, ease: 'power2.out' })
         .to(svgRef.current, { scale: 1, duration: 0.14, ease: 'power2.out' });
+      if (waveRef.current) {
+        gsap.fromTo(waveRef.current, { x: 0 }, { x: -24, duration: 1.9, ease: 'none', repeat: -1 });
+      }
     });
     return () => ctx.revert();
   }, [bpm]);
 
-  const fillY = 24 - (pct / 100) * 20;
+  const fillY = 22 - (pct / 100) * 18;
 
   return (
     <svg
@@ -689,7 +827,7 @@ export function LiquidHeart({
       height={size}
       viewBox="0 0 24 24"
       aria-hidden="true"
-      style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0 }}
+      style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0, transformOrigin: '50% 50%' }}
     >
       <defs>
         <clipPath id={clipId}>
@@ -703,7 +841,12 @@ export function LiquidHeart({
         strokeWidth="1.5"
       />
       <g clipPath={`url(#${clipId})`}>
-        <rect x="0" y={fillY} width="24" height="24" fill={color} opacity="0.92" />
+        <path
+          ref={waveRef}
+          d={`M0 ${fillY} Q 6 ${fillY - 1.6}, 12 ${fillY} T 24 ${fillY} T 36 ${fillY} T 48 ${fillY} L 48 26 L 0 26 Z`}
+          fill={color}
+          opacity="0.92"
+        />
       </g>
     </svg>
   );
