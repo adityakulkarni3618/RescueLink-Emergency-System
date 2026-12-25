@@ -69,6 +69,48 @@ test.describe('Theme Switching, Apple-Style Fold OTP & Micro-Interactions', () =
 
     await page.goto('/');
 
+    // 0. Verify ThemeSwitcher button is circular, unclipped, and renders visible sun/moon SVG in both Dark & Light modes
+    for (const targetMode of ['dark-sky-breeze', 'light-sky-breeze']) {
+      if (targetMode === 'light-sky-breeze') {
+        await page.locator('.theme-switcher-btn').click();
+        await expect(page.locator('body')).toHaveAttribute('data-theme', 'light-sky-breeze');
+      }
+      const themeBtnMetrics = await page.locator('.theme-switcher-btn').evaluate((btn) => {
+        const cs = getComputedStyle(btn);
+        const r = btn.getBoundingClientRect();
+        const svg = btn.querySelector('svg');
+        const svgR = svg ? svg.getBoundingClientRect() : null;
+        return {
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+          radius: parseFloat(cs.borderTopLeftRadius),
+          paddingLeft: parseFloat(cs.paddingLeft),
+          svgW: svgR ? Math.round(svgR.width) : 0,
+          svgH: svgR ? Math.round(svgR.height) : 0,
+        };
+      });
+      expect(themeBtnMetrics.width).toBeGreaterThanOrEqual(36);
+      expect(themeBtnMetrics.height).toBeGreaterThanOrEqual(36);
+      expect(themeBtnMetrics.radius).toBeGreaterThanOrEqual(18);
+      expect(themeBtnMetrics.paddingLeft).toBe(0);
+      expect(themeBtnMetrics.svgW).toBeGreaterThanOrEqual(16);
+      expect(themeBtnMetrics.svgH).toBeGreaterThanOrEqual(16);
+    }
+    await page.locator('.theme-switcher-btn').click();
+    await expect(page.locator('body')).toHaveAttribute('data-theme', 'dark-sky-breeze');
+
+    // Verify Family Tracker gateway opens clean live tracker controls & Role return works
+    await page.getByText('FAMILY TRACKER').click();
+    await expect(page.getByText(/INSTANT READ-ONLY MISSION TRACKER/i)).toBeVisible();
+    await page.getByRole('button', { name: /OPEN LIVE FAMILY TRACKER/i }).click();
+    await expect(page.getByText(/FAMILY TRACKING PORTAL/i)).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: /ROLE/i }).click();
+    await page.getByRole('button', { name: /ENTER SYSTEM/i }).nth(2).click();
+    await page.locator('.rl-modal-card button', { hasText: '✕' }).first().click();
+
+    // Return to main landing page and open Hospital Command login modal
+    await page.goto('/');
+
     // 1. Open Hospital Login Modal and inspect Close X, Password Eye, and TabPillGlide in Dark Mode then Light Mode
     await page.getByText('HOSPITAL COMMAND').click();
     const eyeBtn = page.locator('button', { hasText: /👁️/ }).first();
