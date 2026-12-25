@@ -1278,7 +1278,7 @@ function RoleSelector({ onSelect }) {
               border: `1px solid ${color}40`,
               borderRadius: 12,
               cursor: 'pointer',
-              transition: 'all 0.3s ease',
+              transition: 'border-color 0.3s ease, box-shadow 0.3s ease, background-color 0.3s ease',
               position: 'relative',
               overflow: 'hidden',
               backdropFilter: 'blur(10px)',
@@ -1313,7 +1313,7 @@ function RoleSelector({ onSelect }) {
                   border: `1px solid ${color}66`,
                   borderRadius: 6, color, fontFamily: "'Orbitron'",
                   fontSize: 12, fontWeight: 700, letterSpacing: '0.15em',
-                  cursor: 'pointer', transition: 'all 0.2s',
+                  cursor: 'pointer', transition: 'background 0.2s, border-color 0.2s, box-shadow 0.2s',
                 }}
               >
                 ENTER SYSTEM →

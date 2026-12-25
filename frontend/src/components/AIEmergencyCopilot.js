@@ -398,14 +398,14 @@ export default function AIEmergencyCopilot({
               Urgency Triage • Smart Hospital Comparison • Conversational Coordinator • ACLS
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close AI Copilot" style={{
+          <button onClick={onClose} className="rl-icon-btn" aria-label="Close AI Copilot" style={{
             background: 'rgba(255,68,68,0.1)', border: '1px solid rgba(255,68,68,0.3)',
             borderRadius: 8, padding: '6px 12px', color: '#ff4444', cursor: 'pointer', fontSize: 18
           }}>×</button>
         </div>
 
         {/* Tab Selection (04. Tab Pill Glide) */}
-        <div style={{ padding: '10px 20px', borderBottom: '1px solid rgba(0,200,255,0.1)', background: 'rgba(0,0,0,0.25)' }}>
+        <div style={{ padding: '10px 20px', borderBottom: '1px solid var(--theme-border, rgba(0,200,255,0.1))', background: 'var(--theme-card-bg, rgba(0,0,0,0.25))' }}>
           <TabPillGlide
             tabs={[
               { id: 'triage', label: '🚨 AI ASSESSMENT' },

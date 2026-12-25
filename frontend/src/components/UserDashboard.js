@@ -1430,7 +1430,7 @@ export default function UserDashboard({ socket, connected, onLogout, onSwitchRol
         </button>
 
         {/* Quick Menu Dropdown Panel (07. Origin-Aware Menu) */}
-        <OriginAwareMenu open={mobileMenuOpen} origin="top right" className="ud-mobile-dropdown">
+        <OriginAwareMenu open={mobileMenuOpen} origin="top right" onClose={() => setMobileMenuOpen(false)} className="ud-mobile-dropdown">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 8, borderBottom: '1px solid rgba(0,200,255,0.18)' }}>
               <div style={{ width: 8, height: 8, borderRadius: '50%', background: socket?.connected ? '#00ff88' : '#ff4444', boxShadow: socket?.connected ? '0 0 8px #00ff88' : '0 0 6px #ff4444' }} />
               <span style={{ fontSize: 10, color: '#00ff88', fontFamily: "'Orbitron'" }}>GATEWAY: {socket?.connected ? 'ACTIVE' : 'OFFLINE'}</span>
