@@ -36,7 +36,7 @@ export default function GoodSamaritanPanel({ user }) {
   const fetchNearbyAlerts = async () => {
     if (!currentCoords) return;
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('rescuelink_token') || localStorage.getItem('token') || '';
       const res = await fetch(`/api/cpr-network/nearby?lat=${currentCoords.lat}&lng=${currentCoords.lng}&radius=5.0`, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -75,7 +75,7 @@ export default function GoodSamaritanPanel({ user }) {
     setLoading(true);
     setMessage(null);
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('rescuelink_token') || localStorage.getItem('token') || '';
       const payload = {
         ...formData,
         latitude: currentCoords?.lat || 19.0760,
@@ -110,7 +110,7 @@ export default function GoodSamaritanPanel({ user }) {
     const nextStatus = !isActive;
     setIsActive(nextStatus);
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('rescuelink_token') || localStorage.getItem('token') || '';
       await fetch('/api/cpr-network/ping', {
         method: 'POST',
         headers: {
@@ -129,22 +129,25 @@ export default function GoodSamaritanPanel({ user }) {
     }
   };
 
+  const labelStyle = { fontSize: 10, fontFamily: "'Orbitron'", color: 'rgba(160,200,255,0.65)', marginBottom: 6, display: 'block', letterSpacing: '0.06em', textTransform: 'uppercase' };
+  const inputStyle = { width: '100%', background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(0,200,255,0.25)', borderRadius: 8, padding: '10px 12px', fontSize: 12, color: '#e0eaff', outline: 'none', boxSizing: 'border-box', fontFamily: "'Share Tech Mono'" };
+
   return (
-    <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-2xl backdrop-blur-xl text-white">
+    <div style={{ background: 'rgba(5,15,40,0.9)', border: '1px solid rgba(255,68,68,0.28)', borderRadius: 16, padding: 24, boxShadow: '0 10px 35px rgba(0,0,0,0.35)', color: '#e0eaff', fontFamily: "'Rajdhani', sans-serif" }}>
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-6">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400">
-            <Heart className="w-6 h-6 animate-pulse" />
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid rgba(0,200,255,0.15)', paddingBottom: 16, marginBottom: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ padding: 10, background: 'rgba(255,68,68,0.12)', border: '1px solid rgba(255,68,68,0.35)', borderRadius: 12, color: '#ff4444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Heart size={22} />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
+            <h2 style={{ fontSize: 17, fontFamily: "'Orbitron'", fontWeight: 700, color: '#e0eaff', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: 0 }}>
               Good Samaritan CPR Network
-              <span className="text-xs bg-red-500/20 text-red-400 border border-red-500/30 px-2 py-0.5 rounded-full uppercase tracking-wider font-semibold">
+              <span style={{ fontSize: 10, background: 'rgba(255,68,68,0.16)', color: '#ff4444', border: '1px solid rgba(255,68,68,0.35)', padding: '2px 8px', borderRadius: 999, textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700 }}>
                 Live Bystander BLS
               </span>
             </h2>
-            <p className="text-xs text-slate-400">
+            <p style={{ fontSize: 12, color: 'rgba(160,200,255,0.6)', margin: '4px 0 0' }}>
               BLS/CPR certified citizen emergency responder network
             </p>
           </div>
@@ -152,14 +155,16 @@ export default function GoodSamaritanPanel({ user }) {
 
         {isRegistered && (
           <button
+            type="button"
             onClick={toggleStatus}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-all ${
-              isActive
-                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/20'
-                : 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700'
-            }`}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 10, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+              background: isActive ? 'rgba(0,255,136,0.12)' : 'rgba(255,255,255,0.05)',
+              border: `1px solid ${isActive ? 'rgba(0,255,136,0.45)' : 'rgba(160,200,255,0.25)'}`,
+              color: isActive ? '#00ff88' : 'rgba(160,200,255,0.7)'
+            }}
           >
-            <Activity className="w-4 h-4" />
+            <Activity size={15} />
             {isActive ? 'Active Standby (GPS Live)' : 'Standby Off'}
           </button>
         )}
@@ -167,60 +172,61 @@ export default function GoodSamaritanPanel({ user }) {
 
       {message && (
         <div
-          className={`mb-6 p-4 rounded-xl text-xs border flex items-center gap-3 ${
-            message.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-              : 'bg-red-500/10 border-red-500/30 text-red-400'
-          }`}
+          style={{
+            marginBottom: 18, padding: '12px 14px', borderRadius: 10, fontSize: 12, display: 'flex', alignItems: 'center', gap: 10,
+            background: message.type === 'success' ? 'rgba(0,255,136,0.1)' : 'rgba(255,68,68,0.1)',
+            border: `1px solid ${message.type === 'success' ? 'rgba(0,255,136,0.35)' : 'rgba(255,68,68,0.35)'}`,
+            color: message.type === 'success' ? '#00ff88' : '#ff4444'
+          }}
         >
-          {message.type === 'success' ? <CheckCircle className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-          {message.text}
+          {message.type === 'success' ? <CheckCircle size={16} /> : <AlertTriangle size={16} />}
+          <span>{message.text}</span>
         </div>
       )}
 
       {!isRegistered ? (
         /* Volunteer Registration Form */
-        <form onSubmit={handleRegister} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
             <div>
-              <label className="text-xs text-slate-400 mb-1 block">Full Name</label>
+              <label style={labelStyle}>Full Name</label>
               <input
                 type="text"
                 required
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                className="w-full bg-slate-800/60 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                style={inputStyle}
                 placeholder="John Doe"
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400 mb-1 block">Emergency Phone</label>
+              <label style={labelStyle}>Emergency Phone</label>
               <input
                 type="text"
                 required
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                className="w-full bg-slate-800/60 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                style={inputStyle}
                 placeholder="+91 9876543210"
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400 mb-1 block">CPR / BLS License #</label>
+              <label style={labelStyle}>CPR / BLS License #</label>
               <input
                 type="text"
                 required
                 value={formData.cpr_license_number}
                 onChange={(e) => setFormData({ ...formData, cpr_license_number: e.target.value })}
-                className="w-full bg-slate-800/60 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                style={inputStyle}
                 placeholder="AHA-BLS-994821"
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400 mb-1 block">Certifying Body</label>
+              <label style={labelStyle}>Certifying Body</label>
               <select
                 value={formData.certification_agency}
                 onChange={(e) => setFormData({ ...formData, certification_agency: e.target.value })}
-                className="w-full bg-slate-800/60 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                style={inputStyle}
               >
                 <option>American Heart Association (AHA) BLS</option>
                 <option>Indian Red Cross Society</option>
@@ -233,71 +239,76 @@ export default function GoodSamaritanPanel({ user }) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-semibold py-3 rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-lg shadow-red-900/30"
+            className="rl-btn-primary"
+            style={{
+              width: '100%', padding: '12px 18px', borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+              background: 'linear-gradient(135deg, #dc2626, #e11d48)', color: '#fff', border: 'none',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8
+            }}
           >
-            <Shield className="w-4 h-4" />
+            <Shield size={16} />
             {loading ? 'Activating CPR Volunteer License...' : 'Register as Good Samaritan CPR Responder'}
           </button>
         </form>
       ) : (
         /* Active Volunteer Dashboard */
-        <div className="space-y-6">
-          <div className="p-4 bg-slate-800/40 border border-slate-800 rounded-xl flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400 font-bold">
-                {formData.name.charAt(0).toUpperCase()}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div style={{ padding: 14, background: 'rgba(0,200,255,0.05)', border: '1px solid rgba(0,200,255,0.2)', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(255,68,68,0.18)', border: '1px solid rgba(255,68,68,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ff4444', fontWeight: 700, fontFamily: "'Orbitron'" }}>
+                {(formData.name || 'V').charAt(0).toUpperCase()}
               </div>
               <div>
-                <h4 className="text-sm font-semibold text-white">{formData.name}</h4>
-                <p className="text-xs text-slate-400 flex items-center gap-2">
-                  <span>License: <strong className="text-slate-200">{formData.cpr_license_number}</strong></span>
+                <h4 style={{ fontSize: 14, fontWeight: 700, color: '#e0eaff', margin: 0 }}>{formData.name}</h4>
+                <p style={{ fontSize: 11, color: 'rgba(160,200,255,0.65)', margin: '3px 0 0', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span>License: <strong style={{ color: '#00c8ff' }}>{formData.cpr_license_number}</strong></span>
                   <span>•</span>
                   <span>{formData.certification_agency}</span>
                 </p>
               </div>
             </div>
-            <div className="text-right">
-              <span className="text-xs text-slate-400">Response Radius</span>
-              <p className="text-sm font-bold text-red-400">1.0 km</p>
+            <div style={{ textAlign: 'right' }}>
+              <span style={{ fontSize: 10, color: 'rgba(160,200,255,0.55)', fontFamily: "'Orbitron'" }}>RESPONSE RADIUS</span>
+              <p style={{ fontSize: 15, fontWeight: 700, color: '#ff4444', margin: '2px 0 0', fontFamily: "'Orbitron'" }}>1.0 km</p>
             </div>
           </div>
 
           {/* Emergency Alert List */}
           <div>
-            <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-3 flex items-center justify-between">
-              <span>Nearby Urgent Bystander Alerts ({nearbyAlerts.length})</span>
-              <span className="text-emerald-400 flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+            <h3 style={{ fontSize: 11, fontFamily: "'Orbitron'", fontWeight: 700, color: 'rgba(160,200,255,0.75)', letterSpacing: '0.06em', marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <span>NEARBY URGENT BYSTANDER ALERTS ({nearbyAlerts.length})</span>
+              <span style={{ color: '#00ff88', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10 }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#00ff88', display: 'inline-block' }}></span>
                 Monitoring GPS
               </span>
             </h3>
 
             {nearbyAlerts.length === 0 ? (
-              <div className="p-8 text-center bg-slate-800/20 border border-slate-800 rounded-xl text-slate-500 text-xs">
+              <div style={{ padding: 28, textAlign: 'center', background: 'rgba(0,0,0,0.2)', border: '1px dashed rgba(160,200,255,0.2)', borderRadius: 12, color: 'rgba(160,200,255,0.55)', fontSize: 12 }}>
                 No active cardiac emergencies reported within your 1.0 km radius.
               </div>
             ) : (
-              <div className="space-y-3">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {nearbyAlerts.map((alert) => (
                   <div
                     key={alert.id}
-                    className="p-4 bg-red-950/30 border border-red-800/50 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+                    style={{ padding: 14, background: 'rgba(255,40,40,0.08)', border: '1px solid rgba(255,68,68,0.35)', borderRadius: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
                   >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="bg-red-500 text-white text-[10px] font-extrabold px-2 py-0.5 rounded">
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                        <span style={{ background: '#dc2626', color: '#fff', fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, fontFamily: "'Orbitron'" }}>
                           CRITICAL CARDIAC SOS
                         </span>
-                        <span className="text-xs text-red-400 font-bold flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5" />
+                        <span style={{ fontSize: 11, color: '#ff4444', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <MapPin size={13} />
                           {alert.distanceKm} km away
                         </span>
                       </div>
-                      <h4 className="text-sm font-semibold text-white">{alert.victimCondition}</h4>
-                      <p className="text-xs text-slate-300 flex items-center gap-2">
+                      <h4 style={{ fontSize: 14, fontWeight: 700, color: '#e0eaff', margin: '0 0 4px' }}>{alert.victimCondition}</h4>
+                      <p style={{ fontSize: 11, color: 'rgba(160,200,255,0.65)', margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span>{alert.address}</span>
                         <span>•</span>
-                        <span className="text-slate-400">{alert.timestamp}</span>
+                        <span>{alert.timestamp}</span>
                       </p>
                     </div>
 
@@ -305,9 +316,12 @@ export default function GoodSamaritanPanel({ user }) {
                       href={`https://www.google.com/maps/dir/?api=1&destination=${alert.lat},${alert.lng}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-4 py-2.5 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-semibold flex items-center gap-2 transition-all shadow-md shadow-red-900/40"
+                      style={{
+                        padding: '10px 14px', background: '#dc2626', color: '#ffffff', borderRadius: 10,
+                        fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontFamily: "'Orbitron'"
+                      }}
                     >
-                      <Navigation className="w-4 h-4" />
+                      <Navigation size={15} />
                       Navigate to Perform Bystander CPR
                     </a>
                   </div>

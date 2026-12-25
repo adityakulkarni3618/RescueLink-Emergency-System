@@ -385,7 +385,7 @@ const PhysiologicalWaveforms = ({ vitals, news2Score = 0, sensorError = false })
 
       {/* ECG Row */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'stretch' }}>
-        <div style={{ flex: 1, position: 'relative', height: 75, background: '#02040b', borderRadius: 6, overflow: 'hidden', border: '1px solid rgba(255, 255, 255, 0.04)' }}>
+        <div className="rl-custom-ui rl-oscilloscope-screen" style={{ flex: 1, position: 'relative', height: 75, background: '#02040b', borderRadius: 6, overflow: 'hidden', border: '1px solid rgba(255, 255, 255, 0.04)' }}>
           <canvas ref={ecgCanvasRef} style={{ width: '100%', height: '100%' }} />
           <span style={{ position: 'absolute', top: 6, left: 8, fontSize: 9, fontFamily: "'Share Tech Mono'", color: '#00ff66', letterSpacing: '0.05em' }}>
             ECG (II)
@@ -394,7 +394,7 @@ const PhysiologicalWaveforms = ({ vitals, news2Score = 0, sensorError = false })
             AI DIAGNOSIS: {rhythmType === 'vtach' ? '⚠️ VENTRICULAR TACHYCARDIA (CRITICAL)' : rhythmType === 'asystole' ? '💀 ASYSTOLE (CARDIAC ARREST)' : rhythmType === 'disconnect' ? '📡 SCANNING / DISCONNECTED' : '🟢 NORMAL SINUS RHYTHM'}
           </span>
         </div>
-        <div style={{ width: 75, background: '#02040b', borderRadius: 6, border: '1px solid rgba(0, 255, 102, 0.15)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
+        <div className="rl-custom-ui rl-oscilloscope-screen" style={{ width: 75, background: '#02040b', borderRadius: 6, border: '1px solid rgba(0, 255, 102, 0.15)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
           <span style={{ fontSize: 9, fontFamily: "'Share Tech Mono'", color: 'rgba(0, 255, 102, 0.6)' }}>HR</span>
           <span style={{ fontSize: 24, fontFamily: "'Orbitron'", color: '#00ff66', fontWeight: 'bold', lineHeight: 1 }}>{hr}</span>
           <span style={{ fontSize: 8, fontFamily: "'Share Tech Mono'", color: 'rgba(0, 255, 102, 0.4)' }}>bpm</span>
@@ -403,7 +403,7 @@ const PhysiologicalWaveforms = ({ vitals, news2Score = 0, sensorError = false })
 
       {/* PPG/SpO2 Row */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'stretch' }}>
-        <div style={{ flex: 1, position: 'relative', height: 75, background: '#02040b', borderRadius: 6, overflow: 'hidden', border: '1px solid rgba(255, 255, 255, 0.04)' }}>
+        <div className="rl-custom-ui rl-oscilloscope-screen" style={{ flex: 1, position: 'relative', height: 75, background: '#02040b', borderRadius: 6, overflow: 'hidden', border: '1px solid rgba(255, 255, 255, 0.04)' }}>
           <canvas ref={ppgCanvasRef} style={{ width: '100%', height: '100%' }} />
           <span style={{ position: 'absolute', top: 6, left: 8, fontSize: 9, fontFamily: "'Share Tech Mono'", color: '#00e5ff', letterSpacing: '0.05em' }}>
             PLETH / SpO2
@@ -412,7 +412,7 @@ const PhysiologicalWaveforms = ({ vitals, news2Score = 0, sensorError = false })
             AI DIAGNOSIS: {spo2 < 92 ? '⚠️ CRITICAL O2 DESATURATION (HYPOXIA)' : '🟢 ADEQUATE SYSTEMIC OXYGENATION'}
           </span>
         </div>
-        <div style={{ width: 75, background: '#02040b', borderRadius: 6, border: '1px solid rgba(0, 229, 255, 0.15)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
+        <div className="rl-custom-ui rl-oscilloscope-screen" style={{ width: 75, background: '#02040b', borderRadius: 6, border: '1px solid rgba(0, 229, 255, 0.15)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
           <span style={{ fontSize: 9, fontFamily: "'Share Tech Mono'", color: 'rgba(0, 229, 255, 0.6)' }}>SpO2</span>
           <span style={{ fontSize: 24, fontFamily: "'Orbitron'", color: '#00e5ff', fontWeight: 'bold', lineHeight: 1 }}>{spo2}</span>
           <span style={{ fontSize: 8, fontFamily: "'Share Tech Mono'", color: 'rgba(0, 229, 255, 0.4)' }}>%</span>
@@ -421,7 +421,7 @@ const PhysiologicalWaveforms = ({ vitals, news2Score = 0, sensorError = false })
 
       {/* RESP Row */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'stretch' }}>
-        <div style={{ flex: 1, position: 'relative', height: 75, background: '#02040b', borderRadius: 6, overflow: 'hidden', border: '1px solid rgba(255, 255, 255, 0.04)' }}>
+        <div className="rl-custom-ui rl-oscilloscope-screen" style={{ flex: 1, position: 'relative', height: 75, background: '#02040b', borderRadius: 6, overflow: 'hidden', border: '1px solid rgba(255, 255, 255, 0.04)' }}>
           <canvas ref={respCanvasRef} style={{ width: '100%', height: '100%' }} />
           <span style={{ position: 'absolute', top: 6, left: 8, fontSize: 9, fontFamily: "'Share Tech Mono'", color: '#ffaa00', letterSpacing: '0.05em' }}>
             RESP
@@ -430,7 +430,7 @@ const PhysiologicalWaveforms = ({ vitals, news2Score = 0, sensorError = false })
             AI DIAGNOSIS: {rr > 25 ? '⚠️ TACHYPNEA (RESPIRATORY DISTRESS)' : rr < 12 ? '⚠️ BRADYPNEA' : '🟢 NORMAL RESPIRATORY RATE'}
           </span>
         </div>
-        <div style={{ width: 75, background: '#02040b', borderRadius: 6, border: '1px solid rgba(255, 170, 0, 0.15)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
+        <div className="rl-custom-ui rl-oscilloscope-screen" style={{ width: 75, background: '#02040b', borderRadius: 6, border: '1px solid rgba(255, 170, 0, 0.15)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
           <span style={{ fontSize: 9, fontFamily: "'Share Tech Mono'", color: 'rgba(255, 170, 0, 0.6)' }}>RR</span>
           <span style={{ fontSize: 24, fontFamily: "'Orbitron'", color: '#ffaa00', fontWeight: 'bold', lineHeight: 1 }}>{rr}</span>
           <span style={{ fontSize: 8, fontFamily: "'Share Tech Mono'", color: 'rgba(255, 170, 0, 0.4)' }}>rpm</span>

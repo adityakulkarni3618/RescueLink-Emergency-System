@@ -36,6 +36,9 @@ export default function LiveRouteMap({
   greenCorridorActive = false
 }) {
   const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d'
+  const [isLightTheme, setIsLightTheme] = useState(() =>
+    document.body?.getAttribute('data-theme')?.startsWith('light') || theme === 'light'
+  );
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const ambulanceMarkerRef = useRef(null);
@@ -380,13 +383,25 @@ export default function LiveRouteMap({
   }, [incidents, hazards, junctions, greenCorridorActive]);
 
   useEffect(() => {
+    const syncTheme = () => {
+      const bodyTheme = document.body?.getAttribute('data-theme') || '';
+      setIsLightTheme(bodyTheme ? bodyTheme.startsWith('light') : theme === 'light');
+    };
+    syncTheme();
+    if (typeof MutationObserver === 'undefined' || !document.body) return;
+    const mo = new MutationObserver(syncTheme);
+    mo.observe(document.body, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => mo.disconnect();
+  }, [theme]);
+
+  useEffect(() => {
     if (viewMode === '2d' && mapRef.current) {
       setTimeout(() => { try { mapRef.current.invalidateSize(); } catch {} }, 100);
     }
   }, [viewMode]);
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: '350px', background: '#050d1a' }}>
+    <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: '350px', background: isLightTheme ? '#e2e8f0' : '#050d1a' }}>
       <style>{`
         .dark-map-tiles {
           filter: brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) !important;
@@ -403,9 +418,12 @@ export default function LiveRouteMap({
           border: none !important;
           box-shadow: none !important;
           border-radius: 0 !important;
+          font-family: 'Orbitron', sans-serif !important;
+          font-weight: 700 !important;
           font-size: 9px !important;
           line-height: 1 !important;
           transform: none !important;
+          cursor: pointer !important;
         }
         .rl-map-toggle-btn.is-active-2d {
           background: #00c8ff !important;
@@ -419,6 +437,18 @@ export default function LiveRouteMap({
           background: transparent !important;
           color: #93c5fd !important;
         }
+        body[data-theme^='light'] .rl-map-toggle-wrap {
+          background: rgba(255,255,255,0.96) !important;
+          border-color: #cbd5e1 !important;
+          box-shadow: 0 2px 10px rgba(15,23,42,0.12) !important;
+        }
+        body[data-theme^='light'] .rl-map-toggle-btn.is-inactive {
+          color: #334155 !important;
+        }
+        body[data-theme^='light'] .rl-map-toggle-btn.is-active-2d {
+          background: #1d4ed8 !important;
+          color: #ffffff !important;
+        }
       `}</style>
 
       {/* Top-Right 2D / 3D Corridor View Switcher (positioned below search bar in User view) */}
@@ -428,27 +458,27 @@ export default function LiveRouteMap({
       }}>
         {greenCorridorActive && (
           <div style={{
-            padding: '5px 10px', borderRadius: 6, background: 'rgba(0,255,136,0.2)',
-            border: '1px solid #00ff88', color: '#00ff88', fontFamily: "'Orbitron'",
+            padding: '5px 10px', borderRadius: 6, background: isLightTheme ? '#ecfdf5' : 'rgba(0,255,136,0.2)',
+            border: `1px solid ${isLightTheme ? '#16a34a' : '#00ff88'}`, color: isLightTheme ? '#15803d' : '#00ff88', fontFamily: "'Orbitron'",
             fontSize: 9, fontWeight: 'bold', boxShadow: '0 0 14px rgba(0,255,136,0.35)'
           }}>
             🚦 GREEN CORRIDOR ACTIVE
           </div>
         )}
-        <div style={{
+        <div className="rl-custom-ui rl-map-toggle-wrap" style={{
           display: 'flex', background: 'rgba(2,8,24,0.92)', border: '1px solid rgba(0,200,255,0.45)',
           borderRadius: 6, overflow: 'hidden', boxShadow: '0 4px 16px rgba(0,0,0,0.4)'
         }}>
           <button
             type="button"
-            className={`rl-map-toggle-btn ${viewMode === '2d' ? 'is-active-2d' : 'is-inactive'}`}
+            className={`rl-custom-ui rl-map-toggle-btn ${viewMode === '2d' ? 'is-active-2d' : 'is-inactive'}`}
             onClick={() => setViewMode('2d')}
           >
             🗺️ 2D MAP
           </button>
           <button
             type="button"
-            className={`rl-map-toggle-btn ${viewMode === '3d' ? 'is-active-3d' : 'is-inactive'}`}
+            className={`rl-custom-ui rl-map-toggle-btn ${viewMode === '3d' ? 'is-active-3d' : 'is-inactive'}`}
             onClick={() => setViewMode('3d')}
           >
             🧊 3D ROAD TWIN
@@ -473,9 +503,9 @@ export default function LiveRouteMap({
           <Suspense
             fallback={(
               <div style={{
-                width: '100%', height: '100%', minHeight: 350, background: '#040b18',
+                width: '100%', height: '100%', minHeight: 350, background: isLightTheme ? '#f8fafc' : '#040b18',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: '#00c8ff', fontFamily: "'Orbitron'", fontSize: 11
+                color: isLightTheme ? '#1d4ed8' : '#00c8ff', fontFamily: "'Orbitron'", fontSize: 11
               }}>
                 🧊 LOADING 3D CORRIDOR ENGINE...
               </div>
@@ -493,7 +523,7 @@ export default function LiveRouteMap({
               extraAmbulances={extraAmbulances}
               extraHospitals={extraHospitals}
               greenCorridorActive={greenCorridorActive}
-              theme={theme}
+              theme={isLightTheme ? 'light' : 'dark'}
               mode={mode}
             />
           </Suspense>
