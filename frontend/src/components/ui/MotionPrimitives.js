@@ -264,23 +264,42 @@ export function TabPillGlide({
   const wrapRef = useRef(null);
   const pillRef = useRef(null);
   const btnRefs = useRef({});
+  const tabsSignature = tabs.map((t) => `${t.id}:${t.label}`).join('|');
 
   useLayoutEffect(() => {
-    const activeBtn = btnRefs.current[activeId];
-    const pillEl = pillRef.current;
-    if (!activeBtn || !pillEl) return;
+    const syncPill = (immediate = false) => {
+      const activeBtn = btnRefs.current[activeId];
+      const pillEl = pillRef.current;
+      if (!activeBtn || !pillEl) return;
 
-    const props = {
-      x: activeBtn.offsetLeft,
-      width: activeBtn.offsetWidth,
+      const props = {
+        x: activeBtn.offsetLeft,
+        y: activeBtn.offsetTop,
+        width: activeBtn.offsetWidth,
+        height: activeBtn.offsetHeight,
+      };
+
+      if (immediate || prefersReducedMotion()) {
+        gsap.set(pillEl, props);
+      } else {
+        gsap.to(pillEl, { ...props, duration: 0.34, ease: 'back.out(1.4)' });
+      }
     };
 
-    if (prefersReducedMotion()) {
-      gsap.set(pillEl, props);
-    } else {
-      gsap.to(pillEl, { ...props, duration: 0.34, ease: 'back.out(1.4)' });
+    syncPill(false);
+    const wrapEl = wrapRef.current;
+    let ro = null;
+    if (wrapEl && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => syncPill(true));
+      ro.observe(wrapEl);
     }
-  }, [activeId, tabs.length]);
+    const onResize = () => syncPill(true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [activeId, tabsSignature]);
 
   return (
     <div
@@ -300,15 +319,16 @@ export function TabPillGlide({
     >
       <div
         ref={pillRef}
+        className="rl-tab-pill-indicator"
         aria-hidden="true"
         style={{
           position: 'absolute',
-          top: 4,
-          bottom: 4,
+          top: 0,
           left: 0,
+          height: 32,
           borderRadius: 7,
-          background: 'rgba(var(--theme-accent-rgb, 0, 200, 255), 0.16)',
-          border: '1px solid rgba(var(--theme-accent-rgb, 0, 200, 255), 0.45)',
+          background: pillColor || 'rgba(var(--theme-accent-rgb, 0, 200, 255), 0.16)',
+          border: pillBorder || '1px solid rgba(var(--theme-accent-rgb, 0, 200, 255), 0.45)',
           pointerEvents: 'none',
           zIndex: 0,
         }}
