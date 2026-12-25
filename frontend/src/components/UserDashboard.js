@@ -3060,9 +3060,13 @@ function AccountSettingsPanel({
   const [pwStatus, setPwStatus] = React.useState(null);
   const [pwLoading, setPwLoading] = React.useState(false);
   const [mfaQR, setMfaQR] = React.useState(null);
+  const [mfaTempSecret, setMfaTempSecret] = React.useState('');
+  const [mfaVerifyCode, setMfaVerifyCode] = React.useState('');
   const [mfaStatus, setMfaStatus] = React.useState(null);
   const [mfaLoading, setMfaLoading] = React.useState(false);
   const [disable2FAConfirmUD, setDisable2FAConfirmUD] = React.useState(false);
+  const [disablePw, setDisablePw] = React.useState('');
+  const [disableCode, setDisableCode] = React.useState('');
 
   const token = sessionStorage.getItem('rescuelink_token') || '';
   const hdrs = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` };
@@ -3158,23 +3162,63 @@ function AccountSettingsPanel({
 
   const handleSetup2FA = async () => {
     setMfaLoading(true);
+    setMfaStatus(null);
     try {
       const res = await fetch('/api/mfa/setup', { method: 'POST', headers: hdrs });
       const d = await res.json();
-      if (res.ok) setMfaQR(d.qrCode);
-      else setMfaStatus({ ok: false, msg: d.error || 'Setup failed' });
+      if (res.ok) {
+        setMfaQR(d.qrCode);
+        setMfaTempSecret(d.tempSecret || '');
+        setMfaVerifyCode('');
+      } else setMfaStatus({ ok: false, msg: d.error || 'Setup failed' });
+    } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
+    setMfaLoading(false);
+  };
+
+  const handleEnable2FA = async () => {
+    if (!mfaVerifyCode.trim() || !mfaTempSecret) {
+      setMfaStatus({ ok: false, msg: 'Enter the 6-digit authenticator code first' });
+      return;
+    }
+    setMfaLoading(true);
+    try {
+      const res = await fetch('/api/mfa/enable', {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ code: mfaVerifyCode.trim(), tempSecret: mfaTempSecret })
+      });
+      const d = await res.json();
+      setMfaStatus({ ok: res.ok, msg: d.message || d.error });
+      if (res.ok) {
+        setMfaQR(null);
+        setMfaTempSecret('');
+        setMfaVerifyCode('');
+      }
     } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
     setMfaLoading(false);
   };
 
   const handleDisable2FA = async () => {
+    if (!disablePw || !disableCode.trim()) {
+      setMfaStatus({ ok: false, msg: 'Current password and 6-digit 2FA code are required' });
+      return;
+    }
     setDisable2FAConfirmUD(false);
     setMfaLoading(true);
     try {
-      const res = await fetch('/api/mfa/disable', { method: 'POST', headers: hdrs });
+      const res = await fetch('/api/mfa/disable', {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ password: disablePw, code: disableCode.trim() })
+      });
       const d = await res.json();
       setMfaStatus({ ok: res.ok, msg: d.message || d.error });
-      setMfaQR(null);
+      if (res.ok) {
+        setMfaQR(null);
+        setMfaTempSecret('');
+        setDisablePw('');
+        setDisableCode('');
+      }
     } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
     setMfaLoading(false);
     setTimeout(() => setMfaStatus(null), 5000);
@@ -3187,12 +3231,16 @@ function AccountSettingsPanel({
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999999, background: 'rgba(0,5,20,0.88)', backdropFilter: 'blur(14px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setDisable2FAConfirmUD(false)}>
           <div style={{ background: 'rgba(8,18,42,0.98)', border: '1px solid rgba(255,68,68,0.3)', borderRadius: 14, padding: 30, maxWidth: 420, width: '90%' }} onClick={e => e.stopPropagation()}>
             <div style={{ fontFamily: "'Orbitron'", fontSize: 14, color: '#ff4444', fontWeight: 900, marginBottom: 8 }}>🔓 DISABLE 2FA</div>
-            <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.7)', fontFamily: "'Share Tech Mono'", marginBottom: 20, lineHeight: 1.65 }}>
-              Removing 2FA will leave your account protected only by your password.<br /><br />
+            <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.7)', fontFamily: "'Share Tech Mono'", marginBottom: 16, lineHeight: 1.65 }}>
+              Confirm your current password and active 6-digit authenticator code to disable 2FA.<br />
               <strong style={{ color: '#ffb800' }}>This reduces your account security significantly.</strong>
             </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+              <input type="password" style={S.input} placeholder="Current Password" value={disablePw} onChange={e => setDisablePw(e.target.value)} />
+              <input type="text" style={S.input} placeholder="6-digit 2FA Code" maxLength={6} value={disableCode} onChange={e => setDisableCode(e.target.value.replace(/\D/g, ''))} />
+            </div>
             <div style={{ display: 'flex', gap: 12 }}>
-              <button onClick={handleDisable2FA} style={{ flex: 1, padding: '10px', background: 'rgba(255,40,40,0.14)', border: '1px solid rgba(255,40,40,0.5)', borderRadius: 8, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>
+              <button onClick={handleDisable2FA} disabled={mfaLoading || !disablePw || disableCode.length < 6} style={{ flex: 1, padding: '10px', background: 'rgba(255,40,40,0.14)', border: '1px solid rgba(255,40,40,0.5)', borderRadius: 8, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>
                 🔓 YES, DISABLE 2FA
               </button>
               <button onClick={() => setDisable2FAConfirmUD(false)} style={{ flex: 1, padding: '10px', background: 'transparent', border: '1px solid rgba(160,200,255,0.15)', borderRadius: 8, color: 'rgba(160,200,255,0.5)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer' }}>
@@ -3324,9 +3372,13 @@ function AccountSettingsPanel({
             </button>
           </div>
           {mfaQR && (
-            <div style={{ marginTop: 16, textAlign: 'center' }}>
-              <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.5)', fontFamily: "'Share Tech Mono'", marginBottom: 10 }}>SCAN WITH YOUR AUTHENTICATOR APP</div>
+            <div style={{ marginTop: 16, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+              <div style={{ fontSize: 11, color: 'rgba(160,200,255,0.5)', fontFamily: "'Share Tech Mono'" }}>SCAN WITH YOUR AUTHENTICATOR APP</div>
               <img src={mfaQR} alt="2FA QR Code" style={{ width: 180, height: 180, border: '4px solid rgba(0,200,255,0.3)', borderRadius: 10 }} />
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <input type="text" maxLength={6} placeholder="6-digit code" value={mfaVerifyCode} onChange={e => setMfaVerifyCode(e.target.value.replace(/\D/g, ''))} style={{ ...S.input, width: 160, textAlign: 'center' }} />
+                <button onClick={handleEnable2FA} disabled={mfaLoading || mfaVerifyCode.length < 6} style={S.btn('0,255,136')}>✅ VERIFY & ACTIVATE</button>
+              </div>
             </div>
           )}
           {mfaStatus && <div style={{ ...S.statusMsg(mfaStatus.ok), marginTop: 12 }}>{mfaStatus.ok ? '✅' : '❌'} {mfaStatus.msg}</div>}

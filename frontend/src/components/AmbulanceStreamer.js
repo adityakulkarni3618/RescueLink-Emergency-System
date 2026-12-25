@@ -410,7 +410,7 @@ function ParamedicToolkit({ patientDetails, socket, reqId, checklist = {}, setCh
 }
 
 /* ─── Chat panel ─────────────────────────────────────────────────────────── */
-function ChatPanel({ socket, messages }) {
+function ChatPanel({ socket, messages, reqId }) {
   const [msg, setMsg] = useState('');
   const [isListening, setIsListening] = useState(false);
   const bottomRef = useRef();
@@ -443,7 +443,7 @@ function ChatPanel({ socket, messages }) {
   const send = () => {
     if (!msg.trim() && !fileInputRef.current?.files?.length) return;
     if (socket && msg.trim()) {
-      socket.emit('chat-message', { text: msg, from: 'ambulance', fromLabel: '🚑 Paramedic' });
+      socket.emit('chat-message', { ...(reqId ? { reqId } : {}), text: msg, from: 'ambulance', fromLabel: '🚑 Paramedic' });
     }
     setMsg('');
   };
@@ -455,7 +455,7 @@ function ChatPanel({ socket, messages }) {
     reader.onload = (event) => {
       const base64 = event.target.result;
       if (socket) {
-        socket.emit('chat-message', { text: msg, image: base64, from: 'ambulance', fromLabel: '🚑 Paramedic' });
+        socket.emit('chat-message', { ...(reqId ? { reqId } : {}), text: msg, image: base64, from: 'ambulance', fromLabel: '🚑 Paramedic' });
         setMsg('');
       }
       e.target.value = null; // reset
@@ -2647,7 +2647,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
 
       <button
         onClick={() => {
-          setStreaming(!streaming);
+          toggleStreaming();
           if (isMobileView) setMobileMenuOpen(false);
         }}
         style={{
@@ -3093,6 +3093,8 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 4 }}>
             <span style={{ fontSize: 9, fontFamily: "'Orbitron'", color: isActiveDuty ? '#00ff88' : '#ff4444', fontWeight: 'bold' }}>{isActiveDuty ? 'ACTIVE' : 'BREAK'}</span>
             <button
+              type="button"
+              className="rl-custom-ui rl-toggle-pill"
               onClick={() => {
                 const nextStatus = !isActiveDuty;
                 setIsActiveDuty(nextStatus);
@@ -3112,7 +3114,9 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 4 }}>
             <span style={{ fontSize: 9, fontFamily: "'Orbitron'", color: streaming ? '#00ff88' : '#aaa', fontWeight: 'bold' }}>{streaming ? 'STREAMING' : 'IDLE'}</span>
             <button
-              onClick={() => setStreaming(!streaming)}
+              type="button"
+              className="rl-custom-ui rl-toggle-pill"
+              onClick={toggleStreaming}
               style={{
                 background: streaming ? '#00ff88' : '#555',
                 border: 'none', width: 28, height: 14, borderRadius: 10,
@@ -4266,7 +4270,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                       💬 WAR ROOM CHAT LINK
                     </div>
                     <div style={{ flex: 1, padding: '12px 16px 40px 16px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                      <ChatPanel socket={socket} messages={messages} />
+                      <ChatPanel socket={socket} messages={messages} reqId={assignedUser?.id} />
                     </div>
                   </div>
                 </div>
@@ -4778,9 +4782,13 @@ function AmbProfileSettings({
   const [pwStatus, setPwStatus] = React.useState(null);
   const [pwLoading, setPwLoading] = React.useState(false);
   const [mfaQR, setMfaQR] = React.useState(null);
+  const [mfaTempSecret, setMfaTempSecret] = React.useState('');
+  const [mfaVerifyCode, setMfaVerifyCode] = React.useState('');
   const [mfaStatus, setMfaStatus] = React.useState(null);
   const [mfaLoading, setMfaLoading] = React.useState(false);
   const [disable2FAConfirmAmb, setDisable2FAConfirmAmb] = React.useState(false);
+  const [disablePw, setDisablePw] = React.useState('');
+  const [disableCode, setDisableCode] = React.useState('');
   const [hospitalsList, setHospitalsList] = React.useState([]);
 
   const token = sessionStorage.getItem('rescuelink_token') || '';
@@ -4902,23 +4910,63 @@ function AmbProfileSettings({
 
   const handleSetup2FA = async () => {
     setMfaLoading(true);
+    setMfaStatus(null);
     try {
       const res = await fetch('/api/mfa/setup', { method: 'POST', headers: hdrs });
       const d = await res.json();
-      if (res.ok) setMfaQR(d.qrCode);
-      else setMfaStatus({ ok: false, msg: d.error || 'Setup failed' });
+      if (res.ok) {
+        setMfaQR(d.qrCode);
+        setMfaTempSecret(d.tempSecret || '');
+        setMfaVerifyCode('');
+      } else setMfaStatus({ ok: false, msg: d.error || 'Setup failed' });
+    } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
+    setMfaLoading(false);
+  };
+
+  const handleEnable2FA = async () => {
+    if (!mfaVerifyCode.trim() || !mfaTempSecret) {
+      setMfaStatus({ ok: false, msg: 'Enter the 6-digit authenticator code first' });
+      return;
+    }
+    setMfaLoading(true);
+    try {
+      const res = await fetch('/api/mfa/enable', {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ code: mfaVerifyCode.trim(), tempSecret: mfaTempSecret })
+      });
+      const d = await res.json();
+      setMfaStatus({ ok: res.ok, msg: d.message || d.error });
+      if (res.ok) {
+        setMfaQR(null);
+        setMfaTempSecret('');
+        setMfaVerifyCode('');
+      }
     } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
     setMfaLoading(false);
   };
 
   const handleDisable2FA = async () => {
+    if (!disablePw || !disableCode.trim()) {
+      setMfaStatus({ ok: false, msg: 'Current password and 6-digit 2FA code are required' });
+      return;
+    }
     setDisable2FAConfirmAmb(false);
     setMfaLoading(true);
     try {
-      const res = await fetch('/api/mfa/disable', { method: 'POST', headers: hdrs });
+      const res = await fetch('/api/mfa/disable', {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ password: disablePw, code: disableCode.trim() })
+      });
       const d = await res.json();
       setMfaStatus({ ok: res.ok, msg: d.message || d.error });
-      setMfaQR(null);
+      if (res.ok) {
+        setMfaQR(null);
+        setMfaTempSecret('');
+        setDisablePw('');
+        setDisableCode('');
+      }
     } catch { setMfaStatus({ ok: false, msg: 'Connection error' }); }
     setMfaLoading(false);
     setTimeout(() => setMfaStatus(null), 5000);
@@ -4931,12 +4979,16 @@ function AmbProfileSettings({
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999999, background: 'rgba(0,3,12,0.88)', backdropFilter: 'blur(14px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setDisable2FAConfirmAmb(false)}>
           <div style={{ background: 'rgba(8,18,42,0.98)', border: '1px solid rgba(255,68,68,0.4)', borderRadius: 14, padding: 30, maxWidth: 420, width: '90%', boxShadow: '0 0 40px rgba(255,68,68,0.1)' }} onClick={e => e.stopPropagation()}>
             <div style={{ fontFamily: "'Orbitron'", fontSize: 14, color: '#ff4444', fontWeight: 900, marginBottom: 8 }}>🔓 DISABLE 2FA</div>
-            <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.7)', fontFamily: "'Share Tech Mono'", marginBottom: 20, lineHeight: 1.65 }}>
-              Removing 2FA will leave your account protected only by your password.<br /><br />
+            <div style={{ fontSize: 12, color: 'rgba(160,200,255,0.7)', fontFamily: "'Share Tech Mono'", marginBottom: 16, lineHeight: 1.65 }}>
+              Confirm your current password and active 6-digit authenticator code to disable 2FA.<br />
               <strong style={{ color: '#ffb800' }}>This reduces your unit security significantly.</strong>
             </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+              <input type="password" style={S.input} placeholder="Current Password" value={disablePw} onChange={e => setDisablePw(e.target.value)} />
+              <input type="text" style={S.input} placeholder="6-digit 2FA Code" maxLength={6} value={disableCode} onChange={e => setDisableCode(e.target.value.replace(/\D/g, ''))} />
+            </div>
             <div style={{ display: 'flex', gap: 12 }}>
-              <button onClick={handleDisable2FA} style={{ flex: 1, padding: '10px', background: 'rgba(255,40,40,0.14)', border: '1px solid rgba(255,40,40,0.5)', borderRadius: 8, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>
+              <button onClick={handleDisable2FA} disabled={mfaLoading || !disablePw || disableCode.length < 6} style={{ flex: 1, padding: '10px', background: 'rgba(255,40,40,0.14)', border: '1px solid rgba(255,40,40,0.5)', borderRadius: 8, color: '#ff4444', fontFamily: "'Orbitron'", fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>
                 🔓 YES, DISABLE 2FA
               </button>
               <button onClick={() => setDisable2FAConfirmAmb(false)} style={{ flex: 1, padding: '10px', background: 'transparent', border: '1px solid rgba(160,200,255,0.15)', borderRadius: 8, color: 'rgba(160,200,255,0.5)', fontFamily: "'Orbitron'", fontSize: 11, cursor: 'pointer' }}>
@@ -5070,6 +5122,10 @@ function AmbProfileSettings({
           <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ fontSize: 9, color: '#00ff88', fontFamily: "'Orbitron'", letterSpacing: '0.1em' }}>SCAN QR CODE WITH AUTHENTICATOR APP</div>
             <img src={mfaQR} alt="MFA QR" style={{ width: 160, height: 160, background: '#fff', borderRadius: 6, padding: 4, border: '2px solid rgba(0,255,136,0.3)' }} />
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+              <input type="text" maxLength={6} placeholder="6-digit code" value={mfaVerifyCode} onChange={e => setMfaVerifyCode(e.target.value.replace(/\D/g, ''))} style={{ ...S.input, width: 160 }} />
+              <button onClick={handleEnable2FA} disabled={mfaLoading || mfaVerifyCode.length < 6} style={S.btn('0,255,136')}>✅ VERIFY & ACTIVATE</button>
+            </div>
           </div>
         )}
         {mfaStatus && <div style={{ ...S.statusMsg(mfaStatus.ok), marginTop: 12 }}>{mfaStatus.ok ? '✅' : '❌'} {mfaStatus.msg}</div>}
