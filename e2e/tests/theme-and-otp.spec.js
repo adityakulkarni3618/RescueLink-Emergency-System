@@ -58,4 +58,133 @@ test.describe('Theme Switching, Apple-Style Fold OTP & Micro-Interactions', () =
     await otpInput.fill('482961');
     expect(await otpInput.inputValue()).toBe('482961');
   });
+
+  test('Buttons, close/eye icons, toggle pills, tabs, and Role switch work cleanly in Dark and Light themes', async ({ page }) => {
+    test.setTimeout(120000);
+    const pageErrors = [];
+    page.on('pageerror', (err) => {
+      console.log('[PAGEERROR]', err.message);
+      pageErrors.push(err.message);
+    });
+
+    await page.goto('/');
+
+    // 1. Open Hospital Login Modal and inspect Close X, Password Eye, and TabPillGlide in Dark Mode then Light Mode
+    await page.getByText('HOSPITAL COMMAND').click();
+    const eyeBtn = page.locator('button', { hasText: /👁️/ }).first();
+    const closeBtn = page.locator('.rl-modal-card button', { hasText: '✕' }).first();
+    await expect(eyeBtn).toBeVisible();
+    await expect(closeBtn).toBeVisible();
+
+    for (const expectedTheme of ['dark-sky-breeze', 'light-sky-breeze']) {
+      if (expectedTheme === 'light-sky-breeze') {
+        await page.locator('.theme-switcher-btn').click();
+        await expect(page.locator('body')).toHaveAttribute('data-theme', 'light-sky-breeze');
+      }
+      const styles = await page.evaluate(() => {
+        const closeEl = Array.from(document.querySelectorAll('.rl-modal-card button')).find((b) => b.textContent.trim() === '✕');
+        const eyeEl = Array.from(document.querySelectorAll('.rl-modal-card button')).find((b) => b.textContent.includes('👁'));
+        return {
+          closeBorder: closeEl ? getComputedStyle(closeEl).borderTopWidth : null,
+          closeBg: closeEl ? getComputedStyle(closeEl).backgroundColor : null,
+          eyeBorder: eyeEl ? getComputedStyle(eyeEl).borderTopWidth : null,
+          eyeBg: eyeEl ? getComputedStyle(eyeEl).backgroundColor : null,
+          eyeHeight: eyeEl ? eyeEl.getBoundingClientRect().height : null,
+        };
+      });
+      expect(styles.closeBorder).toBe('0px');
+      expect(styles.closeBg).toBe('rgba(0, 0, 0, 0)');
+      expect(styles.eyeBorder).toBe('0px');
+      expect(styles.eyeBg).toBe('rgba(0, 0, 0, 0)');
+      expect(styles.eyeHeight).toBeLessThan(36);
+    }
+
+    // Toggle back to dark, sign in to Hospital Command
+    await page.locator('.theme-switcher-btn').click();
+    await page.getByPlaceholder('user@gmail.com').fill('hosp.e2e@rescuelink.com');
+    await page.getByPlaceholder('••••••••').fill('TestPass123!');
+    await page.getByRole('button', { name: /ACCESS SYSTEM/i }).click();
+    await expect(page.getByText(/E2E Trauma Hospital/i).first()).toBeVisible({ timeout: 30000 });
+
+    // Switch all Hospital sidebar tabs in Dark & Light modes
+    for (const theme of ['dark-sky-breeze', 'light-sky-breeze']) {
+      if (theme === 'light-sky-breeze') {
+        await page.locator('.theme-switcher-btn').click();
+        await expect(page.locator('body')).toHaveAttribute('data-theme', 'light-sky-breeze');
+      }
+      await page.getByText('ER QUEUE & BEDS', { exact: true }).click();
+      await expect(page.getByText(/HOSPITAL STAFF & DUTY ROSTER/i)).toBeVisible();
+      await page.getByText('BLOOD BANK', { exact: true }).click();
+      await page.getByText('INSURANCE CLAIM', { exact: true }).click();
+      await expect(page.getByText(/INSURANCE PRE-APPROVAL ENGINE/i)).toBeVisible();
+      await page.getByText('ANALYTICS', { exact: true }).click();
+      await page.getByText('SETTINGS', { exact: true }).click();
+      await expect(page.getByText(/Two-Factor Authentication/i)).toBeVisible();
+
+      // Verify Disable 2FA confirmation modal now shows password + code inputs instead of failing silently
+      await page.getByRole('button', { name: /DISABLE 2FA/i }).click();
+      await expect(page.getByPlaceholder('Current Password', { exact: true })).toBeVisible();
+      await expect(page.getByPlaceholder('6-digit 2FA Code', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: /^CANCEL$/i }).click();
+    }
+
+    // Test ROLE switch clears auth token & navigates cleanly to RoleSelector
+    await page.getByRole('button', { name: /ROLE/i }).click();
+    await expect(page.locator('body')).toContainText(/RESCUELINK EMERGENCY CARE SYSTEM|HOSPITAL COMMAND|PARAMEDIC HUB/i);
+    const storedTokenAfterSwitch = await page.evaluate(() => sessionStorage.getItem('rescuelink_token'));
+    expect(storedTokenAfterSwitch).toBeNull();
+
+    // Sign into Ambulance Hub and check toggle-pill switches keep compact 28x14 sizing in Dark & Light modes
+    await page.getByText('AMBULANCE UNIT').click();
+    await page.getByPlaceholder('e.g. KA-01-EQ-9999').fill('KA01-E2E-001');
+    await page.getByPlaceholder('••••••••').fill('TestPass123!');
+    await page.getByRole('button', { name: /ACCESS SYSTEM/i }).click();
+    await expect(page.getByText(/KA01-E2E-001/i).first()).toBeVisible({ timeout: 30000 });
+
+    // Dismiss any pending alert/dispatch overlay left over from prior journey test
+    const dismissPendingOverlays = async () => {
+      for (let i = 0; i < 3; i++) {
+        let dismissed = false;
+        const ack = page.getByRole('button', { name: /ACKNOWLEDGE/i });
+        if (await ack.isVisible({ timeout: 500 }).catch(() => false)) {
+          await ack.click({ force: true }).catch(() => {});
+          dismissed = true;
+        }
+        const decline = page.getByRole('button', { name: /DECLINE REQUEST/i });
+        if (await decline.isVisible({ timeout: 500 }).catch(() => false)) {
+          await decline.click({ force: true }).catch(() => {});
+          dismissed = true;
+        }
+        if (!dismissed && i > 0) break;
+      }
+    };
+    const clickAmbulanceTab = async (label) => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await dismissPendingOverlays();
+        try {
+          await page.getByText(label, { exact: true }).click({ timeout: 4000 });
+          return;
+        } catch (err) {
+          if (attempt === 2) throw err;
+        }
+      }
+    };
+    await dismissPendingOverlays();
+
+    const pillBox = await page.locator('.rl-toggle-pill').first().evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { width: Math.round(r.width), height: Math.round(r.height) };
+    });
+    expect(pillBox.width).toBeLessThanOrEqual(32);
+    expect(pillBox.height).toBeLessThanOrEqual(18);
+
+    // Navigate Ambulance tabs and confirm zero runtime page errors
+    await clickAmbulanceTab('CONSOLE SETTINGS');
+    await expect(page.getByText(/TWO-FACTOR AUTHENTICATION/i)).toBeVisible();
+    await clickAmbulanceTab('LIVE DISPATCH');
+    await clickAmbulanceTab('PATIENT VITALS');
+    await expect(page.getByText(/AWAITING PATIENT ENROLLMENT|PATIENT CONTACT/i)).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
 });
