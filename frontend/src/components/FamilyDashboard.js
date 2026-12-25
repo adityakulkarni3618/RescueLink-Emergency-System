@@ -116,32 +116,51 @@ export default function FamilyDashboard({ socket, connected, reqId: propReqId, o
 
   if (!reqId) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#020812', color: '#e0eaff', fontFamily: "'Rajdhani', sans-serif" }}>
-        <div style={{ textAlign: 'center', maxWidth: 400, padding: 32, background: 'rgba(5,15,40,0.8)', borderRadius: 16, border: '1px solid rgba(0,200,255,0.2)', boxShadow: '0 0 30px rgba(0,200,255,0.1)' }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}>👨‍👩‍👧</div>
-          <div style={{ fontFamily: "'Orbitron'", fontSize: 18, color: '#00c8ff', marginBottom: 12, letterSpacing: '0.1em' }}>FAMILY TRACKING PORTAL</div>
-          <div style={{ fontSize: 13, color: 'rgba(160,200,255,0.6)', lineHeight: 1.6, marginBottom: 24 }}>
-            Enter the Mission ID (e.g. a3f9b2c1-...UUID) shared by the patient or hospital to begin live tracking.
+      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: '#020812', color: '#e0eaff', fontFamily: "'Rajdhani', sans-serif" }}>
+        <div style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(0,200,255,0.15)' }}>
+          <div style={{ fontFamily: "'Orbitron'", fontSize: 13, color: '#00c8ff', fontWeight: 700 }}>RESCUELINK FAMILY TRACKER</div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <LanguageSwitcher compact />
+            {onSwitchRole && (
+              <button type="button" onClick={onSwitchRole} className="rl-btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 10 }}>
+                {t('nav.role')} 🔄
+              </button>
+            )}
+            {onLogout && (
+              <button type="button" onClick={onLogout} className="rl-btn-primary" style={{ height: 32, padding: '0 12px', fontSize: 10, background: 'linear-gradient(135deg, #ff4444 0%, #cc0000 100%)', border: 'none', color: '#fff' }}>
+                {t('nav.logout')} ⏻
+              </button>
+            )}
           </div>
-          <input 
-            type="text" 
-            placeholder="Enter Mission ID..."
-            value={manualInput}
-            onChange={(e) => setManualInput(e.target.value.toUpperCase())}
-            style={{ width: '100%', padding: '12px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,200,255,0.3)', borderRadius: 8, color: '#fff', fontFamily: "'Share Tech Mono'", fontSize: 16, textAlign: 'center', marginBottom: 16, outline: 'none' }}
-          />
-          <button 
-            onClick={() => {
-              let val = manualInput.trim();
-              if (val.includes('REQID=')) {
-                val = val.split('REQID=')[1].split('&')[0];
-              }
-              if (val) setReqId(val);
-            }}
-            style={{ width: '100%', padding: '12px', background: '#00c8ff', border: 'none', borderRadius: 8, color: '#000', fontFamily: "'Orbitron'", fontWeight: 'bold', cursor: 'pointer' }}
-          >
-            START LIVE TRACKING
-          </button>
+        </div>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div className="rl-card" style={{ textAlign: 'center', maxWidth: 400, width: '100%', padding: 32, background: 'rgba(5,15,40,0.8)', borderRadius: 16, border: '1px solid rgba(0,200,255,0.2)', boxShadow: '0 0 30px rgba(0,200,255,0.1)' }}>
+            <div style={{ fontSize: 48, marginBottom: 16 }}>👨‍👩‍👧</div>
+            <div style={{ fontFamily: "'Orbitron'", fontSize: 18, color: '#00c8ff', marginBottom: 12, letterSpacing: '0.1em' }}>FAMILY TRACKING PORTAL</div>
+            <div style={{ fontSize: 13, color: 'rgba(160,200,255,0.6)', lineHeight: 1.6, marginBottom: 24 }}>
+              Enter the Mission ID (e.g. a3f9b2c1-...UUID) shared by the patient or hospital to begin live tracking.
+            </div>
+            <input 
+              type="text" 
+              placeholder="Enter Mission ID..."
+              value={manualInput}
+              onChange={(e) => setManualInput(e.target.value.toUpperCase())}
+              style={{ width: '100%', padding: '12px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,200,255,0.3)', borderRadius: 8, color: '#fff', fontFamily: "'Share Tech Mono'", fontSize: 16, textAlign: 'center', marginBottom: 16, outline: 'none' }}
+            />
+            <button 
+              type="button"
+              onClick={() => {
+                let val = manualInput.trim();
+                if (val.includes('REQID=')) {
+                  val = val.split('REQID=')[1].split('&')[0];
+                }
+                if (val) setReqId(val);
+              }}
+              style={{ width: '100%', padding: '12px', background: '#00c8ff', border: 'none', borderRadius: 8, color: '#000', fontFamily: "'Orbitron'", fontWeight: 'bold', cursor: 'pointer' }}
+            >
+              START LIVE TRACKING
+            </button>
+          </div>
         </div>
       </div>
     );
