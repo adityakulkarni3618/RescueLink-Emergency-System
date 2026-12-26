@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import gsap from 'gsap';
 
 const prefersReducedMotion = () =>
@@ -44,6 +45,7 @@ export function FaceIdGlyph({ size = 18, color = 'currentColor' }) {
  * 3) "unlocked"   -> green circular badge with draw-on checkmark
  */
 export function FaceIdAuthModal({ phase = null, statusNote = '', onCancel }) {
+  const { t } = useTranslation();
   const cardRef = useRef(null);
   const meshRef = useRef(null);
   const beamRef = useRef(null);
@@ -106,10 +108,10 @@ export function FaceIdAuthModal({ phase = null, statusNote = '', onCancel }) {
 
   const label =
     phase === 'scanning'
-      ? 'Scanning'
+      ? t('faceId.scanning', { defaultValue: 'Scanning' })
       : phase === 'processing'
-        ? 'Processing'
-        : 'Unlocked';
+        ? t('faceId.processing', { defaultValue: 'Processing' })
+        : t('faceId.unlocked', { defaultValue: 'Unlocked' });
 
   return (
     <div
@@ -291,7 +293,7 @@ export function FaceIdAuthModal({ phase = null, statusNote = '', onCancel }) {
               cursor: 'pointer',
             }}
           >
-            Cancel
+            {t('common.cancel', { defaultValue: 'Cancel' })}
           </button>
         )}
       </div>

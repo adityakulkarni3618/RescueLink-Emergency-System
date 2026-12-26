@@ -141,6 +141,7 @@
     "directoryFilter": "नाव, शहर किंवा वाहन क्रमांकाने सत्यापित रुग्णालय किंवा रुग्णवाहिका शोधा...",
     "fleetDirectory": "पॅरामेडिक रुग्णवाहिका सूची",
     "hospitalDirectory": "वैद्यकीय केंद्र सूची",
+    "enterPortal": "पोर्टलमध्ये प्रवेश करा →",
     "gateways": {
       "user": {
         "badge": "त्वरित / रुग्ण",
@@ -185,7 +186,15 @@
     "accessSystem": "प्रणालीत प्रवेश करा →",
     "authenticating": "पडताळणी सुरू आहे...",
     "forgotPassword": "पासवर्ड विसरलात?",
-    "backToLogin": "← लॉगिनवर परत जा"
+    "backToLogin": "← लॉगिनवर परत जा",
+    "password": "पासवर्ड",
+    "secureProtocol": "सुरक्षित प्रोटोकॉल प्रवेश",
+    "continueWithFaceId": "Face ID ने पुढे जा"
+  },
+  "faceId": {
+    "scanning": "स्कॅन करत आहे",
+    "processing": "प्रक्रिया सुरू आहे",
+    "unlocked": "अनलॉक झाले"
   },
   "nav": {
     "userBrand": "रेस्क्यूलिंक वापरकर्ता",

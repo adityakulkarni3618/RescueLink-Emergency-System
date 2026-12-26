@@ -2289,7 +2289,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
           {defaultRole ? `${defaultRole.toUpperCase()} GATEWAY` : 'RESCUELINK GATEWAY'}
         </h2>
         <p style={{ textAlign: 'center', color: 'rgba(160,200,255,0.4)', fontSize: 10, letterSpacing: '0.15em', marginBottom: 10, fontFamily: "'Share Tech Mono'" }}>
-          SECURE PROTOCOL ACCESS
+          {t('auth.secureProtocol')}
         </p>
 
         <div style={{
@@ -2569,7 +2569,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                   />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <label style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>PASSWORD</label>
+                  <label style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>{t('auth.password')}</label>
                   <div style={{ position: 'relative' }}>
                     <input
                       type={showPassword ? "text" : "password"}
@@ -2616,7 +2616,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                   className="rl-custom-ui rl-faceid-btn"
                 >
                   <FaceIdGlyph size={18} color="#22c55e" />
-                  <span>Continue with Face ID</span>
+                  <span>{t('auth.continueWithFaceId')}</span>
                 </button>
                 {defaultRole === 'user' && (
                   <button type="button" disabled={guestLoading} onClick={triggerGuestEmergencySOS} style={{ width: '100%', marginTop: 8, padding: '12px', background: 'linear-gradient(135deg, #ff3333, #aa0000)', border: '1px solid #ff4444', color: '#fff', borderRadius: 6, fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', cursor: guestLoading ? 'wait' : 'pointer', boxShadow: '0 0 15px rgba(255,0,0,0.3)', letterSpacing: '0.05em' }}>
@@ -3467,7 +3467,7 @@ function LandingHomepage({ onSelectRole }) {
                   letterSpacing: '0.1em', cursor: 'pointer'
                 }}
               >
-                ENTER PORTAL →
+                {t('landing.enterPortal')}
               </MagneticButton>
             </VelocityTiltCard>
           ))}
@@ -3475,12 +3475,12 @@ function LandingHomepage({ onSelectRole }) {
 
         {/* Directory Search Filter */}
         <div style={{ maxWidth: 1200, margin: '0 auto 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-          <div style={{ fontFamily: "'Orbitron'", fontSize: 12, color: 'rgba(160,200,255,0.75)' }}>LIVE VERIFIED EMERGENCY NETWORK</div>
+          <div style={{ fontFamily: "'Orbitron'", fontSize: 12, color: 'rgba(160,200,255,0.75)' }}>{t('landing.directoryTitle')}</div>
           <input
             type="text"
             value={directorySearch}
             onChange={(e) => setDirectorySearch(e.target.value)}
-            placeholder="Filter verified hospitals or ambulances by name, city, or plate..."
+            placeholder={t('landing.directoryFilter')}
             style={{ width: '100%', maxWidth: 380, padding: '8px 12px', borderRadius: 6, background: 'rgba(5,15,40,0.9)', border: '1px solid rgba(0,200,255,0.25)', color: '#e0eaff', fontSize: 12, outline: 'none' }}
           />
         </div>
@@ -3490,7 +3490,7 @@ function LandingHomepage({ onSelectRole }) {
           {/* Paramedic Fleet status directory */}
           <div className="rl-card rl-directory-panel" style={{ padding: 22 }}>
             <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13.5, color: '#ff6b35', borderBottom: '1px solid rgba(255,107,53,0.3)', paddingBottom: 10, margin: '0 0 14px', letterSpacing: '0.08em' }}>
-              📡 PARAMEDIC FLEET DIRECTORY ({filteredAmbs.length})
+              📡 {t('landing.fleetDirectory')} ({filteredAmbs.length})
             </h3>
             {loading ? (
               <div style={{ color: 'rgba(160,200,255,0.4)', fontSize: 12, fontFamily: "'Share Tech Mono'" }}>Pinging fleet logs...</div>

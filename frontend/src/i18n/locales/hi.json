@@ -141,6 +141,7 @@
     "directoryFilter": "नाम, शहर या वाहन नंबर से सत्यापित अस्पताल या एम्बुलेंस खोजें...",
     "fleetDirectory": "पैरामेडिक एम्बुलेंस निर्देशिका",
     "hospitalDirectory": "अस्पताल एवं ट्रॉमा केंद्र निर्देशिका",
+    "enterPortal": "पोर्टल में प्रवेश करें →",
     "gateways": {
       "user": {
         "badge": "त्वरित / मरीज़",
@@ -185,7 +186,15 @@
     "accessSystem": "सिस्टम में प्रवेश करें →",
     "authenticating": "सत्यापन हो रहा है...",
     "forgotPassword": "पासवर्ड भूल गए?",
-    "backToLogin": "← लॉगिन पर वापस जाएं"
+    "backToLogin": "← लॉगिन पर वापस जाएं",
+    "password": "पासवर्ड",
+    "secureProtocol": "सुरक्षित प्रोटोकॉल एक्सेस",
+    "continueWithFaceId": "Face ID से जारी रखें"
+  },
+  "faceId": {
+    "scanning": "स्कैन हो रहा है",
+    "processing": "प्रक्रिया जारी है",
+    "unlocked": "अनलॉक हो गया"
   },
   "nav": {
     "userBrand": "रेस्क्यूलिंक उपयोगकर्ता",

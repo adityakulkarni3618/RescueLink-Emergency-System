@@ -2308,7 +2308,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
                 setFaceIdPhase(null);
               }
             }} className="rl-custom-ui" style={{ padding: '12px', background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(56,189,248,0.4)', borderRadius: 8, color: '#e2e8f0', fontFamily: "'Rajdhani', sans-serif", fontSize: 14, fontWeight: 700, cursor: 'pointer', letterSpacing: '0.04em', transition: 'all 0.2s', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
-              <FaceIdGlyph size={18} color="#22c55e" /> Continue with Face ID
+              <FaceIdGlyph size={18} color="#22c55e" /> {t('auth.continueWithFaceId')}
             </button>
           </div>
           <div style={{ marginTop: 20, fontSize: 10, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'", textAlign: 'center', lineHeight: 1.6 }}>

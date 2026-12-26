@@ -141,6 +141,7 @@
     "directoryFilter": "Filter verified hospitals or ambulances by name, city, or plate...",
     "fleetDirectory": "PARAMEDIC FLEET DIRECTORY",
     "hospitalDirectory": "MEDICAL CENTER DIRECTORY",
+    "enterPortal": "ENTER PORTAL →",
     "gateways": {
       "user": {
         "badge": "INSTANT / PATIENT",
@@ -185,7 +186,15 @@
     "accessSystem": "ACCESS SYSTEM →",
     "authenticating": "AUTHENTICATING...",
     "forgotPassword": "Forgot Password?",
-    "backToLogin": "← Back to Login"
+    "backToLogin": "← Back to Login",
+    "password": "PASSWORD",
+    "secureProtocol": "SECURE PROTOCOL ACCESS",
+    "continueWithFaceId": "Continue with Face ID"
+  },
+  "faceId": {
+    "scanning": "Scanning",
+    "processing": "Processing",
+    "unlocked": "Unlocked"
   },
   "nav": {
     "userBrand": "RESCUELINK USER",
