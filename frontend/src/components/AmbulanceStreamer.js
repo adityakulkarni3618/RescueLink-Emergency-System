@@ -12,6 +12,7 @@ import CorridorPanel from './CorridorPanel';
 import LiveRouteMap from './LiveRouteMap';
 import { API_BASE_URL } from '../config/api';
 import { MfaVerifyScreen } from './MfaVerifyScreen';
+import { FaceIdGlyph, FaceIdAuthModal, WaveSplashTransition } from './ui/FaceIdTransition';
 import { registerWebPushSubscription } from '../utils/pushSubscriber';
 
 let audioCtx = null;
@@ -642,6 +643,9 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
   const [loginPass, setLoginPass] = useState('');
   const [loginError, setLoginError] = useState('');
   const [mfaToken, setMfaToken] = useState(null);
+  const [faceIdPhase, setFaceIdPhase] = useState(null);
+  const [showWaveSplash, setShowWaveSplash] = useState(false);
+  const faceIdCancelRef = useRef(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [activeMissionId, setActiveMissionId] = useState(() => localStorage.getItem('activeMissionId') || null);
   const [activeTab, setActiveTab] = useState('mission'); // mission, vitals, comms, settings
@@ -1047,7 +1051,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
   useEffect(() => { hospitalRef.current = assignedHospital; }, [assignedHospital]);
 
 
-  const handleLogin = async () => {
+  const handleLogin = async (options = {}) => {
     try {
       const cleanId = loginId.trim().toLowerCase();
       // ENTERPRISE AUTH: Request cryptographic JWT from backend with 2FA
@@ -1061,12 +1065,12 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
       if (data.requiresMFA) {
         setMfaToken(data.mfaToken);
         setLoginError('');
-        return;
+        return 'mfa';
       }
 
       if (res.status === 403 && data.requiresMfaSetup) {
         setLoginError('2FA Setup Required. Please log in via the Main Gateway to set up your Authenticator app.');
-        return;
+        return 'error';
       }
       
       if (res.ok && data.token) {
@@ -1099,19 +1103,32 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
           found.id = registeredUser.id;
         }
 
-        setAuthUnit(found);
-        setIsAuthenticated(true);
-        setLoginError('');
-        if (found.id || found.unitId) {
-          registerWebPushSubscription(found.id || found.unitId, 'ambulances').catch(() => {});
+        const finalize = () => {
+          if (options && options.withWaveSplash) {
+            setShowWaveSplash(true);
+          }
+          setAuthUnit(found);
+          setIsAuthenticated(true);
+          setLoginError('');
+          if (found.id || found.unitId) {
+            registerWebPushSubscription(found.id || found.unitId, 'ambulances').catch(() => {});
+          }
+          if (socket) socket.emit('register-ambulance', { location: location || null, available: true, unitId: found.unitId, driverName: found.driverName, vehicleNo: found.vehicleNo, type: found.type, token: data.token });
+        };
+
+        if (options && options.deferAuth) {
+          return { status: 'success', finalize };
         }
-        if (socket) socket.emit('register-ambulance', { location: location || null, available: true, unitId: found.unitId, driverName: found.driverName, vehicleNo: found.vehicleNo, type: found.type, token: data.token });
+        finalize();
+        return 'success';
       } else {
         setLoginError(data.error || 'Invalid Unit ID or Password');
+        return 'error';
       }
     } catch (err) {
       console.error('[AUTH FAIL]', err);
       setLoginError('Authentication Server Offline');
+      return 'error';
     }
   };
 
@@ -2266,20 +2283,45 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
             </div>
             {loginError && <div style={{ color: '#ff4444', fontSize: 12, fontFamily: "'Share Tech Mono'", textAlign: 'center' }}>⚠ {loginError}</div>}
             <button onClick={handleLogin} style={{ padding: '12px', background: 'rgba(0,255,136,0.15)', border: '1px solid rgba(0,255,136,0.4)', borderRadius: 8, color: '#00ff88', fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 700, cursor: 'pointer', letterSpacing: '0.1em', transition: 'all 0.2s' }}>AUTHENTICATE & CONNECT</button>
-            <button onClick={() => {
+            <button type="button" onClick={async () => {
+              faceIdCancelRef.current = false;
+              setLoginError('');
+              setFaceIdPhase('scanning');
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+              await wait(900);
+              if (faceIdCancelRef.current) return;
               if (!loginId.trim() || !loginPass.trim()) {
+                setFaceIdPhase(null);
                 setLoginError('Please enter your registered Vehicle ID and Password above.');
                 return;
               }
-              handleLogin();
-            }} style={{ padding: '12px', background: 'rgba(0,200,255,0.1)', border: '1px solid rgba(0,200,255,0.4)', borderRadius: 8, color: '#00c8ff', fontFamily: "'Orbitron'", fontSize: 13, fontWeight: 700, cursor: 'pointer', letterSpacing: '0.1em', transition: 'all 0.2s', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 16 }}>👤</span> BIOMETRIC AUTHENTICATION
+              setFaceIdPhase('processing');
+              const [result] = await Promise.all([handleLogin({ withWaveSplash: true, deferAuth: true }), wait(600)]);
+              if (faceIdCancelRef.current) return;
+              if (result && result.status === 'success') {
+                setFaceIdPhase('unlocked');
+                await wait(540);
+                if (faceIdCancelRef.current) return;
+                setFaceIdPhase(null);
+                result.finalize();
+              } else {
+                setFaceIdPhase(null);
+              }
+            }} className="rl-custom-ui" style={{ padding: '12px', background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(56,189,248,0.4)', borderRadius: 8, color: '#e2e8f0', fontFamily: "'Rajdhani', sans-serif", fontSize: 14, fontWeight: 700, cursor: 'pointer', letterSpacing: '0.04em', transition: 'all 0.2s', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
+              <FaceIdGlyph size={18} color="#22c55e" /> Continue with Face ID
             </button>
           </div>
           <div style={{ marginTop: 20, fontSize: 10, color: 'rgba(160,200,255,0.4)', fontFamily: "'Share Tech Mono'", textAlign: 'center', lineHeight: 1.6 }}>
             Enter your manually registered Vehicle Plate Number & Password.<br />New unit? Register via the Gateway Modal.
           </div>
         </div>
+        <FaceIdAuthModal
+          phase={faceIdPhase}
+          onCancel={() => {
+            faceIdCancelRef.current = true;
+            setFaceIdPhase(null);
+          }}
+        />
       </div>
     );
   }
@@ -2886,6 +2928,7 @@ export default function AmbulanceStreamer({ socket, connected, onLogout, onSwitc
           </div>
         </div>
       )}
+      <WaveSplashTransition active={showWaveSplash} portalTitle="AMBULANCE UNIT" onComplete={() => setShowWaveSplash(false)} />
 
       <style>{`
         @keyframes critFlash { from { box-shadow: 0 0 0 rgba(255,60,60,0); } to { box-shadow: 0 0 20px rgba(255,60,60,0.4); } }

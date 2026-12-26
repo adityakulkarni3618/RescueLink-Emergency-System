@@ -20,6 +20,11 @@ import {
   TabPillGlide,
   ButtonToProgress,
 } from './components/ui/MotionPrimitives';
+import {
+  FaceIdGlyph,
+  FaceIdAuthModal,
+  WaveSplashTransition,
+} from './components/ui/FaceIdTransition';
 import CorridorPanel from './components/CorridorPanel';
 import SimulationDashboard from './components/SimulationDashboard';
 
@@ -390,6 +395,43 @@ const styles = `
     padding: 0 2px !important;
     border-radius: 999px !important;
     box-shadow: none !important;
+  }
+
+  .rl-faceid-btn {
+    width: 100%;
+    min-height: 42px;
+    padding: 10px 16px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+  }
+  .rl-faceid-btn:hover:not(:disabled) {
+    background: rgba(30, 41, 59, 0.95);
+    border-color: #22c55e;
+    box-shadow: 0 0 16px rgba(34, 197, 94, 0.22);
+    transform: translateY(-1px);
+  }
+  body[data-theme='light-sky-breeze'] .rl-faceid-btn {
+    background: #ffffff !important;
+    border: 1.5px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+  }
+  body[data-theme='light-sky-breeze'] .rl-faceid-btn:hover:not(:disabled) {
+    background: #f8fafc !important;
+    border-color: #16a34a !important;
+    color: #0f172a !important;
+    box-shadow: 0 4px 12px rgba(22, 163, 74, 0.14) !important;
   }
 
   /* SOS Button override — must grow to fit content */
@@ -1614,6 +1656,10 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [familyMissionInput, setFamilyMissionInput] = useState('');
+  const [faceIdPhase, setFaceIdPhase] = useState(null);
+  const [faceIdNote, setFaceIdNote] = useState('');
+  const faceIdCancelRef = useRef(false);
+  const emailInputRef = useRef(null);
 
   // Forgot password flow states
   const [isForgotPassword, setIsForgotPassword] = useState(false);
@@ -1933,80 +1979,129 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
     }
   };
 
+  const executePortalLogin = async () => {
+    const payload = email.includes('@')
+      ? { email, password, role: defaultRole }
+      : { id: email, password, role: defaultRole };
+    const { res: response, data } = await safeFetchJson(`${SERVER_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }, 28000);
+
+    if (response.status === 403 && data.requiresMfaSetup) {
+      return { status: 'mfa_setup', setupToken: data.setupToken, pendingApproval: Boolean(data.pendingApproval) };
+    }
+    if (!response.ok) {
+      throw new Error(data.error || `Login failed (HTTP ${response.status})`);
+    }
+    if (data.requiresMFA) {
+      return { status: 'mfa_verify', mfaToken: data.mfaToken };
+    }
+
+    let viewRole = 'user';
+    if (data.user.role === 'doctor' || data.user.role === 'hospital_admin') {
+      viewRole = 'hospital';
+    } else if (data.user.role === 'paramedic') {
+      viewRole = 'ambulance';
+    } else if (data.user.role === 'city_admin') {
+      viewRole = 'admin';
+    } else if (data.user.role === 'family') {
+      viewRole = 'family';
+    } else if (data.user.role === 'patient') {
+      viewRole = 'user';
+    }
+
+    // Role mismatch guard: enforce strict portal security access
+    if (defaultRole === 'admin' && data.user.role !== 'city_admin') {
+      return { status: 'error', message: '❌ Access Denied: This is the Admin Gateway. Only city administrators can sign in here.' };
+    }
+    if (defaultRole === 'hospital' && viewRole !== 'hospital') {
+      return { status: 'error', message: '❌ Access Denied: This is the Hospital portal. Use the Hospital Gateway to sign in with hospital administrator credentials.' };
+    }
+    if (defaultRole === 'ambulance' && viewRole !== 'ambulance') {
+      return { status: 'error', message: '❌ Access Denied: This is the Ambulance portal. Use the Ambulance Gateway to sign in as a paramedic.' };
+    }
+
+    return { status: 'success', viewRole, token: data.token, user: data.user };
+  };
+
+  const applyLoginOutcome = (outcome, withWaveSplash = false) => {
+    if (outcome.status === 'mfa_setup') {
+      if (onMfaSetup) onMfaSetup(outcome.setupToken, outcome.pendingApproval);
+      return;
+    }
+    if (outcome.status === 'mfa_verify') {
+      if (onMfaVerify) onMfaVerify(outcome.mfaToken);
+      return;
+    }
+    if (outcome.status === 'error') {
+      setError(outcome.message);
+      return;
+    }
+    sessionStorage.setItem('rescuelink_token', outcome.token);
+    sessionStorage.setItem('rescuelink_user', JSON.stringify(outcome.user));
+    localStorage.removeItem('rescuelink_token');
+    localStorage.removeItem('rescuelink_user');
+    setServerStatus('online');
+    onLoginSuccess(outcome.viewRole, outcome.token, outcome.user, '', { withWaveSplash });
+  };
+
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setMessage('');
     setLoading(true);
     try {
-      const payload = email.includes('@')
-        ? { email, password, role: defaultRole }
-        : { id: email, password, role: defaultRole };
-      const { res: response, data } = await safeFetchJson(`${SERVER_URL}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      }, 28000);
-
-      if (response.status === 403 && data.requiresMfaSetup) {
-        if (onMfaSetup) {
-          onMfaSetup(data.setupToken, Boolean(data.pendingApproval));
-        }
-        setLoading(false);
-        return;
-      }
-
-      if (!response.ok) {
-        throw new Error(data.error || `Login failed (HTTP ${response.status})`);
-      }
-
-      if (data.requiresMFA) {
-        if (onMfaVerify) {
-          onMfaVerify(data.mfaToken);
-        }
-        setLoading(false);
-        return;
-      }
-
-      sessionStorage.setItem('rescuelink_token', data.token);
-      sessionStorage.setItem('rescuelink_user', JSON.stringify(data.user));
-      localStorage.removeItem('rescuelink_token');
-      localStorage.removeItem('rescuelink_user');
-
-      let viewRole = 'user';
-      if (data.user.role === 'doctor' || data.user.role === 'hospital_admin') {
-        viewRole = 'hospital';
-      } else if (data.user.role === 'paramedic') {
-        viewRole = 'ambulance';
-      } else if (data.user.role === 'city_admin') {
-        viewRole = 'admin';
-      } else if (data.user.role === 'family') {
-        viewRole = 'family';
-      } else if (data.user.role === 'patient') {
-        viewRole = 'user';
-      }
-
-      // Role mismatch guard: enforce strict portal security access
-      if (defaultRole === 'admin' && data.user.role !== 'city_admin') {
-        setError('❌ Access Denied: This is the Admin Gateway. Only city administrators can sign in here.');
-        setLoading(false);
-        return;
-      }
-      if (defaultRole === 'hospital' && viewRole !== 'hospital') {
-        setError('❌ Access Denied: This is the Hospital portal. Use the Hospital Gateway to sign in with hospital administrator credentials.');
-        setLoading(false);
-        return;
-      }
-      if (defaultRole === 'ambulance' && viewRole !== 'ambulance') {
-        setError('❌ Access Denied: This is the Ambulance portal. Use the Ambulance Gateway to sign in as a paramedic.');
-        setLoading(false);
-        return;
-      }
-
-      setServerStatus('online');
-      onLoginSuccess(viewRole, data.token, data.user);
+      const outcome = await executePortalLogin();
+      applyLoginOutcome(outcome, false);
     } catch (err) {
       setError(err.message || 'Invalid credentials');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFaceIdContinue = async () => {
+    setError('');
+    setMessage('');
+    faceIdCancelRef.current = false;
+    setFaceIdNote('');
+    setFaceIdPhase('scanning');
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    await sleep(950);
+    if (faceIdCancelRef.current) return;
+
+    if (!email.trim() || !password) {
+      setFaceIdPhase(null);
+      setMessage('Face ID scanner ready — enter your Portal ID and Password, then tap Continue with Face ID.');
+      emailInputRef.current?.focus();
+      return;
+    }
+
+    setFaceIdPhase('processing');
+    setLoading(true);
+    try {
+      const [outcome] = await Promise.all([executePortalLogin(), sleep(650)]);
+      if (faceIdCancelRef.current) return;
+
+      if (outcome.status !== 'success') {
+        setFaceIdPhase(null);
+        applyLoginOutcome(outcome, false);
+        return;
+      }
+
+      setFaceIdPhase('unlocked');
+      await sleep(560);
+      if (faceIdCancelRef.current) return;
+      setFaceIdPhase(null);
+      applyLoginOutcome(outcome, true);
+    } catch (err) {
+      if (!faceIdCancelRef.current) {
+        setFaceIdPhase(null);
+        setError(err.message || 'Invalid credentials');
+      }
     } finally {
       setLoading(false);
     }
@@ -2455,6 +2550,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                             : 'WAR ROOM ADMIN EMAIL'}
                   </label>
                   <input
+                    ref={emailInputRef}
                     type="text"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -2513,6 +2609,15 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                   className="rl-btn-primary"
                   style={{ width: '100%', marginTop: 8 }}
                 />
+                <button
+                  type="button"
+                  onClick={handleFaceIdContinue}
+                  disabled={loading || Boolean(faceIdPhase)}
+                  className="rl-custom-ui rl-faceid-btn"
+                >
+                  <FaceIdGlyph size={18} color="#22c55e" />
+                  <span>Continue with Face ID</span>
+                </button>
                 {defaultRole === 'user' && (
                   <button type="button" disabled={guestLoading} onClick={triggerGuestEmergencySOS} style={{ width: '100%', marginTop: 8, padding: '12px', background: 'linear-gradient(135deg, #ff3333, #aa0000)', border: '1px solid #ff4444', color: '#fff', borderRadius: 6, fontFamily: "'Orbitron'", fontSize: 12, fontWeight: 'bold', cursor: guestLoading ? 'wait' : 'pointer', boxShadow: '0 0 15px rgba(255,0,0,0.3)', letterSpacing: '0.05em' }}>
                     {guestLoading ? '⏳ STARTING EMERGENCY DISPATCH...' : `🚨 ${t('sos.guestEmergencyDispatch')}`}
@@ -2860,6 +2965,15 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
           </>
         )}
       </div>
+      <FaceIdAuthModal
+        phase={faceIdPhase}
+        statusNote={faceIdNote}
+        onCancel={() => {
+          faceIdCancelRef.current = true;
+          setFaceIdPhase(null);
+          setLoading(false);
+        }}
+      />
     </div>
   );
 }
@@ -3911,6 +4025,7 @@ export default function App() {
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [loginTargetRole, setLoginTargetRole] = useState(null);
   const [isRegisterMode, setIsRegisterMode] = useState(false);
+  const [waveSplashPortal, setWaveSplashPortal] = useState(null);
 
   const [currentHash, setCurrentHash] = useState(() => window.location.hash);
 
@@ -4020,7 +4135,10 @@ export default function App() {
     return () => newSocket.disconnect();
   }, [role, token]);
 
-  const handleLoginSuccess = (viewRole, userToken, user, targetReqId = '') => {
+  const handleLoginSuccess = (viewRole, userToken, user, targetReqId = '', options = {}) => {
+    if (options && options.withWaveSplash) {
+      setWaveSplashPortal((viewRole || 'RescueLink').toUpperCase());
+    }
     setToken(userToken);
     setRole(viewRole);
     if (viewRole === 'family') {
@@ -4344,6 +4462,11 @@ export default function App() {
       )}
 
       <SecurityModal isOpen={showSecurityModal} onClose={() => setShowSecurityModal(false)} token={token} />
+      <WaveSplashTransition
+        active={Boolean(waveSplashPortal)}
+        portalTitle={waveSplashPortal || 'RESCUELINK'}
+        onComplete={() => setWaveSplashPortal(null)}
+      />
     </div>
   );
 }

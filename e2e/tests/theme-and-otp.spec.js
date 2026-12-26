@@ -229,4 +229,35 @@ test.describe('Theme Switching, Apple-Style Fold OTP & Micro-Interactions', () =
 
     expect(pageErrors).toEqual([]);
   });
+
+  test('Continue with Face ID plays Scanning -> Processing -> Unlocked -> Wave Splash unlock sequence cleanly', async ({ page }) => {
+    test.setTimeout(90000);
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    await page.getByText('HOSPITAL COMMAND').click();
+
+    const faceIdBtn = page.getByRole('button', { name: /Continue with Face ID/i });
+    await expect(faceIdBtn).toBeVisible();
+
+    // 1. Clicking with empty credentials opens Scanning mesh and cleanly prompts for credentials
+    await faceIdBtn.click();
+    await expect(page.getByRole('dialog', { name: /Face ID Scanning/i })).toBeVisible();
+    await expect(page.getByText(/Enter your Portal ID and Password/i)).toBeVisible({ timeout: 5000 });
+
+    // 2. With valid credentials, verify Scanning -> Processing -> Unlocked -> Wave Splash -> Dashboard
+    await page.getByPlaceholder('user@gmail.com').fill('hosp.e2e@rescuelink.com');
+    await page.getByPlaceholder('••••••••').fill('TestPass123!');
+    await faceIdBtn.click();
+
+    await expect(page.getByRole('dialog', { name: /Face ID Scanning/i })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /Face ID Processing/i })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('dialog', { name: /Face ID Unlocked/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('.rl-wave-splash')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/E2E Trauma Hospital/i).first()).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('.rl-wave-splash')).toBeHidden({ timeout: 5000 });
+
+    expect(pageErrors).toEqual([]);
+  });
 });
