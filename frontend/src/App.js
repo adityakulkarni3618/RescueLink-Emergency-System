@@ -144,7 +144,7 @@ const styles = `
   .role-card {
     animation: fadeSlideUp 0.6s ease forwards;
     opacity: 0;
-    transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    transition: border-color 0.4s ease, box-shadow 0.4s ease, opacity 0.4s ease;
     transform-style: preserve-3d;
   }
   .role-card:nth-child(1) { animation-delay: 0.2s; }
@@ -319,8 +319,8 @@ const styles = `
     color: var(--theme-danger) !important;
   }
 
-  /* --- Premium & Official Buttons (exempt .rl-custom-ui, icon/link/toggle-pill controls) --- */
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]), .rl-btn-primary, .rl-btn-secondary {
+  /* --- Premium & Official Buttons (zero-specificity :where fallback so dedicated classes always win) --- */
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i])), .rl-btn-primary, .rl-btn-secondary {
     font-family: 'Orbitron', 'Rajdhani', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
     font-weight: 700 !important;
     text-transform: uppercase !important;
@@ -341,8 +341,8 @@ const styles = `
 
   /* Compact icon buttons (close X, password eye, hamburger, stepper +/-) & text link buttons */
   .rl-icon-btn,
-  button[style*="background: none" i]:not(.rl-custom-ui),
-  button[style*="background: transparent" i][style*="border: none" i]:not(.rl-custom-ui) {
+  button:where([style*="background: none" i]:not(.rl-custom-ui)),
+  button:where([style*="background: transparent" i][style*="border: none" i]:not(.rl-custom-ui)) {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -358,8 +358,8 @@ const styles = `
     transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease !important;
   }
   .rl-icon-btn:hover:not(:disabled),
-  button[style*="background: none" i]:not(.rl-custom-ui):hover:not(:disabled),
-  button[style*="background: transparent" i][style*="border: none" i]:not(.rl-custom-ui):hover:not(:disabled) {
+  button:where([style*="background: none" i]:not(.rl-custom-ui)):hover:not(:disabled),
+  button:where([style*="background: transparent" i][style*="border: none" i]:not(.rl-custom-ui)):hover:not(:disabled) {
     background: rgba(var(--theme-accent-rgb, 0, 200, 255), 0.12) !important;
     transform: none !important;
     box-shadow: none !important;
@@ -408,16 +408,16 @@ const styles = `
 
   /* Primary Button (Gradient background using active Accent theme color) */
   .rl-btn-primary,
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill)[style*="linear-gradient" i]:not(.sos-emergency-btn):not([style*="#ff" i]):not([style*="#dc2626" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 30, 30"]),
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill)[style*="0, 200, 255"]:not(.sos-emergency-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="rgba(0, 200, 255, 0."]),
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill)[style*="0, 255, 136"]:not(.sos-emergency-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="rgba(0, 255, 136, 0."]) {
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.theme-switcher-btn)[style*="linear-gradient" i]:not(.sos-emergency-btn):not([style*="#ff" i]):not([style*="#dc2626" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 30, 30"])),
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.theme-switcher-btn)[style*="0, 200, 255"]:not(.sos-emergency-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="rgba(0, 200, 255, 0."])),
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.theme-switcher-btn)[style*="0, 255, 136"]:not(.sos-emergency-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="rgba(0, 255, 136, 0."])) {
     background: linear-gradient(135deg, var(--theme-accent) 0%, var(--theme-accent-hover) 100%) !important;
     color: #ffffff !important;
     border: none !important;
     box-shadow: 0 4px 12px var(--theme-accent-glow) !important;
   }
   .rl-btn-primary:hover,
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill)[style*="linear-gradient" i]:not(.sos-emergency-btn):not([style*="#ff" i]):not([style*="#dc2626" i]):not([style*="red" i]):hover:not(:disabled) {
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.theme-switcher-btn)[style*="linear-gradient" i]:not(.sos-emergency-btn):not([style*="#ff" i]):not([style*="#dc2626" i]):not([style*="red" i])):hover:not(:disabled) {
     transform: translateY(-1px) scale(1.02) !important;
     box-shadow: 0 6px 18px var(--theme-accent-glow) !important;
     filter: brightness(1.1) !important;
@@ -425,14 +425,14 @@ const styles = `
 
   /* Secondary Button (Bordered theme accent — preserves custom color chips/tabs & icon/link/toggle controls) */
   .rl-btn-secondary,
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.sos-emergency-btn):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]):not([style*="linear-gradient" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"]):not([style*="255, 107, 53"]):not([style*="255, 184, 0"]):not([style*="220, 30, 30"]):not([style*="background: rgb(0, 200, 255)"]):not([style*="rgba(0, 200, 255, 0."]):not([style*="rgba(0, 255, 136, 0."]) {
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.sos-emergency-btn):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]):not([style*="linear-gradient" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"]):not([style*="255, 107, 53"]):not([style*="255, 184, 0"]):not([style*="220, 30, 30"]):not([style*="background: rgb(0, 200, 255)"]):not([style*="rgba(0, 200, 255, 0."]):not([style*="rgba(0, 255, 136, 0."])) {
     background: var(--theme-card-bg) !important;
     color: var(--theme-accent) !important;
     border: 1.5px solid var(--theme-accent) !important;
     box-shadow: none !important;
   }
   .rl-btn-secondary:hover,
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]):not([style*="linear-gradient" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"]):hover:not(:disabled) {
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]):not([style*="linear-gradient" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"])):hover:not(:disabled) {
     background: var(--theme-accent) !important;
     color: #ffffff !important;
     transform: translateY(-1px) scale(1.02) !important;
@@ -440,25 +440,25 @@ const styles = `
   }
 
   /* Danger Buttons (solid/primary danger buttons, NOT transparent close icons or tinted status pills) */
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="220, 30, 30, 0."])[style*="red" i],
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="255, 68, 68, 0."])[style*="255, 68, 68"]:not([style*="background: rgba(255, 40, 40"]),
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="255, 51, 51"],
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="220, 38, 38"] {
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="220, 30, 30, 0."])[style*="red" i]),
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="255, 68, 68, 0."])[style*="255, 68, 68"]:not([style*="background: rgba(255, 40, 40"])),
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="255, 51, 51"]),
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="220, 38, 38"]) {
     background: linear-gradient(135deg, var(--theme-danger) 0%, #bd2130 100%) !important;
     color: #ffffff !important;
     border: none !important;
     box-shadow: 0 4px 12px rgba(239, 68, 68, 0.2) !important;
   }
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="220, 30, 30, 0."])[style*="red" i]:hover:not(:disabled),
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="255, 68, 68, 0."])[style*="255, 68, 68"]:not([style*="background: rgba(255, 40, 40"]):hover:not(:disabled),
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="255, 51, 51"]:hover:not(:disabled),
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="220, 38, 38"]:hover:not(:disabled) {
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="220, 30, 30, 0."])[style*="red" i]):hover:not(:disabled),
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="255, 68, 68, 0."])[style*="255, 68, 68"]:not([style*="background: rgba(255, 40, 40"])):hover:not(:disabled),
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="255, 51, 51"]):hover:not(:disabled),
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="220, 38, 38"]):hover:not(:disabled) {
     transform: translateY(-1px) scale(1.02) !important;
     box-shadow: 0 6px 18px rgba(239, 68, 68, 0.4) !important;
     filter: brightness(1.1) !important;
   }
 
-  button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):active {
+  button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.theme-switcher-btn)):active {
     transform: translateY(1px) scale(0.98) !important;
   }
   button:disabled {
@@ -610,7 +610,16 @@ const styles = `
     cursor: pointer !important;
     transform: none !important;
     box-sizing: border-box !important;
-    transition: all 0.2s ease !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease !important;
+  }
+  .theme-switcher-btn svg {
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+    display: block !important;
+    flex-shrink: 0 !important;
+    stroke: currentColor !important;
   }
   .theme-switcher-btn:hover {
     border-color: var(--theme-accent) !important;
@@ -662,7 +671,6 @@ const styles = `
   body[data-theme='light-sky-breeze'] div[style*="min-height: 60" i],
   body[data-theme='light-sky-breeze'] div[style*="min-height: 64" i],
   body[data-theme='light-sky-breeze'] div[style*="background" i][style*="5, 20, 10"],
-  body[data-theme='light-sky-breeze'] div[style*="background" i][style*="6, 16, 38"],
   body[data-theme='light-sky-breeze'] div[style*="background" i][style*="3, 10, 24"] {
     background: #ffffff !important;
     color: #0f172a !important;
@@ -911,13 +919,13 @@ const styles = `
     color: #475569 !important;
   }
 
-  /* Secondary / neutral buttons & tabs in light mode (exempt custom UI, icon/link/toggle-pill, & colored status tabs) */
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.rl-btn-primary):not(.sos-emergency-btn):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]):not([style*="linear-gradient" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"]):not([style*="220, 30, 30"]):not([style*="255, 40, 40"]):not([style*="255, 184, 0"]):not([style*="0, 200, 255"]):not([style*="0, 255, 136"]):not([style*="167, 139, 250"]):not([style*="128, 80, 255"]) {
+  /* Secondary / neutral buttons & tabs in light mode (zero-specificity :where fallback) */
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.rl-btn-primary):not(.sos-emergency-btn):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]):not([style*="linear-gradient" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"]):not([style*="220, 30, 30"]):not([style*="255, 40, 40"]):not([style*="255, 184, 0"]):not([style*="0, 200, 255"]):not([style*="0, 255, 136"]):not([style*="167, 139, 250"]):not([style*="128, 80, 255"])) {
     background: #ffffff !important;
     color: #0f172a !important;
     border-color: #cbd5e1 !important;
   }
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.rl-btn-primary):not(.sos-emergency-btn):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]):not([style*="linear-gradient" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"]):hover:not(:disabled) {
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not(.rl-toggle-pill):not(.rl-btn-primary):not(.sos-emergency-btn):not(.theme-switcher-btn):not([style*="background: none" i]):not([style*="background: transparent" i][style*="border: none" i]):not([style*="linear-gradient" i]):not([style*="red" i]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"])):hover:not(:disabled) {
     background: #f1f5f9 !important;
     color: #1d4ed8 !important;
     border-color: #93c5fd !important;
@@ -926,15 +934,15 @@ const styles = `
 
   /* Icon & text-link buttons stay borderless and crisp in light mode */
   body[data-theme='light-sky-breeze'] .rl-icon-btn,
-  body[data-theme='light-sky-breeze'] button[style*="background: none" i]:not(.rl-custom-ui),
-  body[data-theme='light-sky-breeze'] button[style*="background: transparent" i][style*="border: none" i]:not(.rl-custom-ui) {
+  body[data-theme='light-sky-breeze'] button:where([style*="background: none" i]:not(.rl-custom-ui)),
+  body[data-theme='light-sky-breeze'] button:where([style*="background: transparent" i][style*="border: none" i]:not(.rl-custom-ui)) {
     background: transparent !important;
     border: none !important;
     color: #334155 !important;
     box-shadow: none !important;
   }
   body[data-theme='light-sky-breeze'] .rl-icon-btn[style*="255, 68, 68"],
-  body[data-theme='light-sky-breeze'] button[style*="background: none" i][style*="255, 68, 68"] {
+  body[data-theme='light-sky-breeze'] button:where([style*="background: none" i][style*="255, 68, 68"]) {
     color: #dc2626 !important;
   }
   body[data-theme='light-sky-breeze'] .rl-link-btn {
@@ -945,34 +953,34 @@ const styles = `
   }
 
   /* Active / Tinted Cyan, Green, Amber, Red, Purple Tabs & Pill Buttons in Light Mode */
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(0, 200, 255, 0."],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(0, 100, 255, 0."],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="background: transparent" i][style*="0, 200, 255"] {
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(0, 200, 255, 0."]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(0, 100, 255, 0."]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="background: transparent" i][style*="0, 200, 255"]) {
     background: #eff6ff !important;
     color: #1d4ed8 !important;
     border-color: #1d4ed8 !important;
   }
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(0, 255, 136, 0."],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="background: transparent" i][style*="0, 255, 136"] {
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(0, 255, 136, 0."]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="background: transparent" i][style*="0, 255, 136"]) {
     background: #ecfdf5 !important;
     color: #15803d !important;
     border-color: #16a34a !important;
   }
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="255, 184, 0"],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="255, 180, 0"] {
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="255, 184, 0"]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="255, 180, 0"]) {
     background: #fffbeb !important;
     color: #b45309 !important;
     border-color: #d97706 !important;
   }
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(220, 30, 30, 0."],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(255, 40, 40, 0."],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(255, 68, 68, 0."] {
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(220, 30, 30, 0."]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(255, 40, 40, 0."]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="rgba(255, 68, 68, 0."]) {
     background: #fef2f2 !important;
     color: #dc2626 !important;
     border-color: #dc2626 !important;
   }
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="167, 139, 250"],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="128, 80, 255"] {
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="167, 139, 250"]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn)[style*="128, 80, 255"]) {
     background: #f5f3ff !important;
     color: #6d28d9 !important;
     border-color: #7c3aed !important;
@@ -990,17 +998,23 @@ const styles = `
   }
 
   /* Solid primary & danger buttons keep legible white text (including inside headers) */
-  body[data-theme='light-sky-breeze'] .rl-btn-primary,
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn)[style*="linear-gradient" i]:not(.sos-emergency-btn):not([style*="red" i]):not([style*="255, 30, 30"]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"]):not([style*="#ff" i]) {
+  body[data-theme='light-sky-breeze'] .rl-btn-primary:not(.is-success),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn)[style*="linear-gradient" i]:not(.sos-emergency-btn):not([style*="red" i]):not([style*="255, 30, 30"]):not([style*="255, 68, 68"]):not([style*="255, 51, 51"]):not([style*="220, 38, 38"]):not([style*="#ff" i])) {
     background: #1d4ed8 !important;
     color: #ffffff !important;
     border-color: #1d4ed8 !important;
     box-shadow: 0 2px 6px rgba(29, 78, 216, 0.25) !important;
   }
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="220, 30, 30, 0."])[style*="red" i],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="255, 68, 68, 0."])[style*="255, 68, 68"]:not([style*="background: rgba(255, 40, 40"]),
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="255, 51, 51"],
-  body[data-theme='light-sky-breeze'] button:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="220, 38, 38"] {
+  body[data-theme='light-sky-breeze'] .rl-btn-progress.is-success {
+    background: #dcfce7 !important;
+    color: #15803d !important;
+    border: 1px solid #16a34a !important;
+    box-shadow: none !important;
+  }
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="220, 30, 30, 0."])[style*="red" i]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not([style*="background: none" i]):not([style*="background: transparent" i]):not([style*="255, 68, 68, 0."])[style*="255, 68, 68"]:not([style*="background: rgba(255, 40, 40"])),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="255, 51, 51"]),
+  body[data-theme='light-sky-breeze'] button:where(:not(.rl-custom-ui):not(.rl-custom-ui *):not(.rl-icon-btn):not(.rl-link-btn):not([style*="background: none" i]):not([style*="background: transparent" i])[style*="220, 38, 38"]) {
     background: #dc2626 !important;
     color: #ffffff !important;
     border-color: #dc2626 !important;
@@ -1144,7 +1158,7 @@ function RoleSelector({ onSelect }) {
 
       {/* Grid overlay */}
       <div style={{
-        position: 'absolute', inset: 0, opacity: 0.06,
+        position: 'absolute', inset: 0, opacity: 0.06, pointerEvents: 'none',
         backgroundImage: 'linear-gradient(rgba(0,200,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(0,200,255,0.5) 1px, transparent 1px)',
         backgroundSize: '40px 40px',
       }} />
@@ -1152,7 +1166,7 @@ function RoleSelector({ onSelect }) {
       {/* Top corner accents */}
       {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((corner) => (
         <div key={corner} style={{
-          position: 'absolute',
+          position: 'absolute', pointerEvents: 'none',
           top: corner.includes('top') ? 20 : 'auto',
           bottom: corner.includes('bottom') ? 20 : 'auto',
           left: corner.includes('left') ? 20 : 'auto',
@@ -1599,6 +1613,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [familyMissionInput, setFamilyMissionInput] = useState('');
 
   // Forgot password flow states
   const [isForgotPassword, setIsForgotPassword] = useState(false);
@@ -2137,6 +2152,33 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
     }
   };
 
+  const openFamilyLiveTracker = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    setError('');
+    setGuestLoading(true);
+    try {
+      const { res: response, data } = await safeFetchJson(`${SERVER_URL}/api/auth/guest-emergency`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '9999999999', name: 'Family Guardian Viewer' })
+      }, 25000);
+      if (!response.ok) throw new Error(data.error || `Tracker unavailable (HTTP ${response.status})`);
+
+      const cleanReqId = familyMissionInput.trim();
+      if (cleanReqId) sessionStorage.setItem('family_reqId', cleanReqId);
+      else sessionStorage.removeItem('family_reqId');
+      sessionStorage.setItem('rescuelink_token', data.token);
+      sessionStorage.setItem('rescuelink_user', JSON.stringify({ ...data.user, role: 'family' }));
+      localStorage.removeItem('rescuelink_token');
+      localStorage.removeItem('rescuelink_user');
+      onLoginSuccess('family', data.token, { ...data.user, role: 'family' }, cleanReqId);
+    } catch (err) {
+      setError(err.message || 'Failed to start live family tracker');
+    } finally {
+      setGuestLoading(false);
+    }
+  };
+
   return (
     <div style={{
       position: 'fixed', inset: 0, zIndex: 9999,
@@ -2146,7 +2188,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
       overflowY: 'auto'
     }}>
       <div className="rl-card rl-modal-card" style={{ width: '100%', maxWidth: 480, padding: '28px 24px 32px 24px', position: 'relative', margin: 'auto' }}>
-        <button onClick={onClose} style={{ position: 'absolute', top: 16, right: 16, background: 'none', border: 'none', color: 'rgba(160,200,255,0.6)', fontSize: 20, cursor: 'pointer' }}>✕</button>
+        <button type="button" className="rl-icon-btn" aria-label="Close login dialog" onClick={onClose} style={{ position: 'absolute', top: 16, right: 16, background: 'none', border: 'none', color: 'rgba(160,200,255,0.6)', fontSize: 20, cursor: 'pointer' }}>✕</button>
 
         <h2 style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 22, color: '#00c8ff', textAlign: 'center', marginBottom: 4, letterSpacing: '0.1em' }}>
           {defaultRole ? `${defaultRole.toUpperCase()} GATEWAY` : 'RESCUELINK GATEWAY'}
@@ -2315,6 +2357,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                     />
                     <button
                       type="button"
+                      className="rl-icon-btn"
+                      aria-label="Toggle new password visibility"
                       onClick={() => setShowNewPassword(!showNewPassword)}
                       style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'rgba(160,200,255,0.6)', cursor: 'pointer', fontSize: 14 }}
                     >
@@ -2339,6 +2383,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
 
             <button
               type="button"
+              className="rl-link-btn"
               onClick={() => { setIsForgotPassword(false); setSentOtp(false); setError(''); setMessage(''); }}
               style={{ background: 'none', border: 'none', color: 'rgba(160,200,255,0.5)', fontSize: 11, cursor: 'pointer', marginTop: 4, textDecoration: 'underline' }}
             >
@@ -2362,6 +2407,40 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
             )}
 
             {!isRegister ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {defaultRole === 'family' && (
+                  <div style={{
+                    padding: 14, borderRadius: 10,
+                    background: 'rgba(255,184,0,0.08)', border: '1px solid rgba(255,184,0,0.35)',
+                    display: 'flex', flexDirection: 'column', gap: 10
+                  }}>
+                    <div style={{ fontFamily: "'Orbitron'", fontSize: 11, color: '#ffb800', fontWeight: 700, letterSpacing: '0.06em' }}>
+                      📡 INSTANT READ-ONLY MISSION TRACKER
+                    </div>
+                    <input
+                      type="text"
+                      value={familyMissionInput}
+                      onChange={(e) => setFamilyMissionInput(e.target.value)}
+                      placeholder="Paste Mission ID (or leave blank to enter inside)"
+                      className="rl-input"
+                      style={{ width: '100%', boxSizing: 'border-box' }}
+                    />
+                    <MagneticButton
+                      type="button"
+                      disabled={guestLoading}
+                      onClick={openFamilyLiveTracker}
+                      className="rl-custom-ui rl-btn-primary"
+                      style={{
+                        width: '100%', padding: '10px 14px', borderRadius: 6,
+                        background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                        border: 'none', color: '#fff', fontFamily: "'Orbitron'",
+                        fontSize: 11, fontWeight: 700, cursor: guestLoading ? 'wait' : 'pointer'
+                      }}
+                    >
+                      {guestLoading ? '⏳ OPENING LIVE TRACKER...' : '👨‍👩‍👧 OPEN LIVE FAMILY TRACKER →'}
+                    </MagneticButton>
+                  </div>
+                )}
               <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label style={{ fontSize: 10, color: 'rgba(160,200,255,0.6)', fontFamily: "'Share Tech Mono'" }}>
@@ -2371,7 +2450,9 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                         ? 'HOSPITAL REG NO. OR ADMIN EMAIL'
                         : defaultRole === 'user'
                           ? 'PATIENT EMAIL OR MOBILE NUMBER'
-                          : 'WAR ROOM ADMIN EMAIL'}
+                          : defaultRole === 'family'
+                            ? 'FAMILY GUARDIAN / PATIENT EMAIL'
+                            : 'WAR ROOM ADMIN EMAIL'}
                   </label>
                   <input
                     type="text"
@@ -2405,6 +2486,8 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                     />
                     <button
                       type="button"
+                      className="rl-icon-btn"
+                      aria-label="Toggle password visibility"
                       onClick={() => setShowPassword(!showPassword)}
                       style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'rgba(160,200,255,0.6)', cursor: 'pointer', fontSize: 14 }}
                     >
@@ -2436,6 +2519,7 @@ function LoginScreen({ defaultRole, onLoginSuccess, onMfaSetup, onMfaVerify, onC
                   </button>
                 )}
               </form>
+              </div>
             ) : (
               <form onSubmit={handleRegisterSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {defaultRole === 'ambulance' ? (
@@ -3242,16 +3326,36 @@ function LandingHomepage({ onSelectRole }) {
             { role: 'admin', emoji: '🏛️', title: t('landing.gateways.admin.title'), desc: t('landing.gateways.admin.desc'), color: '#cc00ff', badge: t('landing.gateways.admin.badge') },
             { role: 'family', emoji: '👨‍👩‍👧', title: t('landing.gateways.family.title'), desc: t('landing.gateways.family.desc'), color: '#ffb800', badge: t('landing.gateways.family.badge') }
           ].map(g => (
-            <div key={g.role} onClick={() => onSelectRole(g.role)} className="rl-card rl-gateway-card" style={{
-              width: '100%', padding: 22, cursor: 'pointer', display: 'flex', flexDirection: 'column',
-              alignItems: 'center', transition: 'all 0.25s', border: `1px solid ${g.color}44`,
-              background: 'rgba(6, 16, 38, 0.82)'
-            }} onMouseEnter={e => { e.currentTarget.style.borderColor = g.color; e.currentTarget.style.boxShadow = `0 0 18px ${g.color}33`; e.currentTarget.style.transform = 'translateY(-3px)'; }} onMouseLeave={e => { e.currentTarget.style.borderColor = `${g.color}44`; e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'translateY(0)'; }}>
+            <VelocityTiltCard
+              key={g.role}
+              onClick={() => onSelectRole(g.role)}
+              className="rl-card rl-gateway-card"
+              maxTilt={6}
+              style={{
+                width: '100%', padding: 22, cursor: 'pointer', display: 'flex', flexDirection: 'column',
+                alignItems: 'center', transition: 'border-color 0.25s, box-shadow 0.25s', border: `1px solid ${g.color}44`,
+                background: 'rgba(6, 16, 38, 0.82)'
+              }}
+            >
               <span style={{ fontSize: 9, fontFamily: "'Share Tech Mono'", color: g.color, border: `1px solid ${g.color}55`, padding: '2px 8px', borderRadius: 10, marginBottom: 10 }}>{g.badge}</span>
               <div style={{ fontSize: 36, marginBottom: 10 }}>{g.emoji}</div>
               <h3 style={{ fontFamily: "'Orbitron'", fontSize: 13, color: g.color, letterSpacing: '0.08em', margin: '0 0 8px' }}>{g.title}</h3>
-              <p style={{ fontSize: 12, color: 'rgba(180,210,255,0.72)', textAlign: 'center', margin: 0, lineHeight: 1.45 }}>{g.desc}</p>
-            </div>
+              <p style={{ fontSize: 12, color: 'rgba(180,210,255,0.72)', textAlign: 'center', margin: 0, lineHeight: 1.45, flex: 1 }}>{g.desc}</p>
+              <MagneticButton
+                type="button"
+                className="rl-custom-ui"
+                onClick={(e) => { e.stopPropagation(); onSelectRole(g.role); }}
+                style={{
+                  width: '100%', marginTop: 14, padding: '8px 12px',
+                  background: `linear-gradient(135deg, ${g.color}22, ${g.color}38)`,
+                  border: `1px solid ${g.color}66`, borderRadius: 6,
+                  color: g.color, fontFamily: "'Orbitron'", fontSize: 10, fontWeight: 700,
+                  letterSpacing: '0.1em', cursor: 'pointer'
+                }}
+              >
+                ENTER PORTAL →
+              </MagneticButton>
+            </VelocityTiltCard>
           ))}
         </div>
 
@@ -3334,7 +3438,7 @@ function LandingHomepage({ onSelectRole }) {
             ['🌐 OFFLINE RURAL & MULTILINGUAL', 'English, Hindi & Marathi voice-to-SOS notes, offline SMS/USSD failover, and multi-country 112 / 911 / 999 helpline presets.'],
             ['🛡️ ENTERPRISE COMPLIANCE', 'One-time 2FA Authenticator, AES-256 PII vault, SHA-256 hash-chained Audit Ledger, and full War Room governance controls.']
           ].map(([title, desc]) => (
-            <div key={title} style={{ padding: 16, borderRadius: 10, background: 'rgba(6,16,38,0.65)', border: '1px solid rgba(0,200,255,0.14)' }}>
+            <div key={title} className="rl-card" style={{ padding: 16, borderRadius: 10, background: 'rgba(6,16,38,0.65)', border: '1px solid rgba(0,200,255,0.14)' }}>
               <div style={{ fontFamily: "'Orbitron'", fontSize: 11, color: '#00ff88', fontWeight: 700, marginBottom: 6 }}>{title}</div>
               <div style={{ fontSize: 12, color: 'rgba(180,210,255,0.7)', lineHeight: 1.5 }}>{desc}</div>
             </div>
@@ -3508,6 +3612,9 @@ function SecurityModal({ isOpen, onClose, token }) {
         margin: 'auto'
       }}>
         <button
+          type="button"
+          className="rl-icon-btn"
+          aria-label="Close Security Center"
           onClick={resetState}
           style={{
             position: 'absolute', top: 16, right: 16,
@@ -3788,7 +3895,7 @@ export default function App() {
     return savedRole || null;
   });
 
-  const [familyReqId] = useState(() => new URLSearchParams(window.location.search).get('reqId'));
+  const [familyReqId, setFamilyReqId] = useState(() => new URLSearchParams(window.location.search).get('reqId') || sessionStorage.getItem('family_reqId') || '');
   const [socket, setSocket] = useState(null);
   const [connected, setConnected] = useState(false);
   const [theme, setTheme] = useState(() => {
@@ -3913,9 +4020,12 @@ export default function App() {
     return () => newSocket.disconnect();
   }, [role, token]);
 
-  const handleLoginSuccess = (viewRole, userToken, user) => {
+  const handleLoginSuccess = (viewRole, userToken, user, targetReqId = '') => {
     setToken(userToken);
     setRole(viewRole);
+    if (viewRole === 'family') {
+      setFamilyReqId(targetReqId || new URLSearchParams(window.location.search).get('reqId') || sessionStorage.getItem('family_reqId') || '');
+    }
     setLoginTargetRole(null);
     setIsRegisterMode(false);
     setMfaSetupToken(null);
@@ -3978,7 +4088,9 @@ export default function App() {
     >
       {/* Sun/Moon Toggle */}
       <button
-        className="theme-switcher-btn"
+        type="button"
+        className="rl-custom-ui theme-switcher-btn"
+        aria-label={`Switch to ${theme.startsWith('dark') ? 'Light' : 'Dark'} Mode`}
         onClick={() => {
           setTheme(theme === 'dark-sky-breeze' ? 'light-sky-breeze' : 'dark-sky-breeze');
         }}

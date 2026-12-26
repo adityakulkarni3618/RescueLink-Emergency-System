@@ -440,12 +440,12 @@ export default function CPRGuidance({ onSOS, onClose }) {
 
                 {/* BPM Control */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16, justifyContent: 'center', marginBottom: 24 }}>
-                  <button onClick={() => setBpm(b => Math.max(80, b - 5))} style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(255,68,68,0.1)', border: '1px solid rgba(255,68,68,0.3)', color: '#ff6666', cursor: 'pointer', fontSize: 18 }}>−</button>
+                  <button type="button" className="rl-custom-ui rl-icon-btn" onClick={() => setBpm(b => Math.max(80, b - 5))} style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(255,68,68,0.1)', border: '1px solid rgba(255,68,68,0.3)', color: '#ff6666', cursor: 'pointer', fontSize: 18 }}>−</button>
                   <div style={{ textAlign: 'center' }}>
                     <div style={{ fontFamily: "'Share Tech Mono'", fontSize: 24, color: bpm >= 100 && bpm <= 120 ? '#00ff88' : '#ffb800', fontWeight: 700 }}>{bpm}</div>
                     <div style={{ fontSize: 10, color: 'rgba(160,200,255,0.4)' }}>BPM</div>
                   </div>
-                  <button onClick={() => setBpm(b => Math.min(140, b + 5))} style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(255,68,68,0.1)', border: '1px solid rgba(255,68,68,0.3)', color: '#ff6666', cursor: 'pointer', fontSize: 18 }}>+</button>
+                  <button type="button" className="rl-custom-ui rl-icon-btn" onClick={() => setBpm(b => Math.min(140, b + 5))} style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(255,68,68,0.1)', border: '1px solid rgba(255,68,68,0.3)', color: '#ff6666', cursor: 'pointer', fontSize: 18 }}>+</button>
                 </div>
               </>
             )}
